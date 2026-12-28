@@ -189,7 +189,9 @@ export default defineEventHandler(async (event) => {
           { role: "system", content: portal ? portalMigueSystemPrompt() : SYSTEM_PROMPT },
           ...userMessages,
         ],
-        max_tokens: portal ? 450 : 600,
+        // Solo un techo: el largo lo piden las instrucciones. Una respuesta
+        // detallada de Haiku usa unos 600
+        max_tokens: portal ? 800 : 1000,
         // En el portal, respuestas pegadas a los textos del centro
         ...migueOptions(model, portal ? 0.3 : 0.7),
       }),

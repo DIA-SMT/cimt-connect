@@ -412,7 +412,7 @@ export function ChatbotWidget({ staff, portal = false, raised = false }: { staff
                 {msg.role === "assistant" && <MigueAvatar size="sm" label="Migue:" />}
                 <div className={`flex max-w-[80%] flex-col gap-1.5 ${msg.role === "user" ? "items-end" : "items-start"}`}>
                   <div
-                    className={`rounded-2xl px-3.5 py-2.5 ${portalMode ? "text-base" : "text-sm"} leading-relaxed ${staffMode ? "whitespace-pre-line " : ""}${
+                    className={`rounded-2xl px-3.5 py-2.5 ${portalMode ? "text-base" : "text-sm"} leading-relaxed whitespace-pre-line ${
                       msg.role === "user"
                         ? "rounded-br-none bg-primary text-primary-foreground font-medium shadow-sm"
                         : "rounded-bl-none bg-card border border-border/60 text-foreground shadow-[var(--shadow-card)]"
