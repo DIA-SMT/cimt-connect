@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { defineEventHandler, getRequestIP, readBody, setResponseStatus } from "nitro/h3";
 import { portalMigueSystemPrompt, redactPersonal } from "../../src/lib/portalHelp";
+import { MIGUE_DEFAULT_MODEL, migueOptions, migueReply } from "../lib/migue";
 
 const SYSTEM_PROMPT = `Sos Migue, el asistente virtual del CIMT (Dirección Centro Integral Municipal de Tartamudez) de San Miguel de Tucumán, Argentina.
 
@@ -143,7 +144,7 @@ export default defineEventHandler(async (event) => {
   const model =
     process.env.OPENROUTER_MODEL ||
     process.env.VITE_OPENROUTER_MODEL ||
-    "openai/gpt-4o-mini";
+    MIGUE_DEFAULT_MODEL;
 
   console.log("[Migue] apiKey present:", !!apiKey, "model:", model);
 
@@ -188,9 +189,9 @@ export default defineEventHandler(async (event) => {
           { role: "system", content: portal ? portalMigueSystemPrompt() : SYSTEM_PROMPT },
           ...userMessages,
         ],
-        max_tokens: portal ? 300 : 400,
+        max_tokens: portal ? 450 : 600,
         // En el portal, respuestas pegadas a los textos del centro
-        temperature: portal ? 0.3 : 0.7,
+        ...migueOptions(model, portal ? 0.3 : 0.7),
       }),
     });
 
@@ -205,11 +206,7 @@ export default defineEventHandler(async (event) => {
       return { error: "El asistente no pudo responder. Probá de nuevo en un rato." };
     }
 
-    const reply =
-      data.choices?.[0]?.message?.content ??
-      "Lo siento, no pude procesar tu consulta. Intentá de nuevo.";
-
-    return { reply };
+    return { reply: migueReply(data) };
   } catch (err) {
     console.error("[Migue] server fetch error:", err);
     setResponseStatus(event, 503);
