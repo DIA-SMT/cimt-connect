@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { defineEventHandler, getRequestHeader, readBody, setResponseStatus } from "nitro/h3";
 import { STAFF_TOOLS, parseStaffCompletion, sanitizeStaffMessages, staffSystemPrompt } from "../../src/lib/staffTools";
+import { MIGUE_DEFAULT_MODEL, migueOptions } from "../lib/migue";
 
 // Migue en modo equipo (solo dentro del panel, con sesión del equipo).
 // POST /api/staff-chat { messages } → { reply } | { tool_calls, assistant }
@@ -32,7 +33,7 @@ export default defineEventHandler(async (event) => {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const anonKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   const apiKey = process.env.OPENROUTER_API_KEY;
-  const model = process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini";
+  const model = process.env.OPENROUTER_MODEL || MIGUE_DEFAULT_MODEL;
   if (!url || !anonKey || !apiKey) {
     setResponseStatus(event, 503);
     return { error: "El asistente del equipo no está configurado en el servidor." };
@@ -83,8 +84,8 @@ export default defineEventHandler(async (event) => {
       },
       body: JSON.stringify({
         model,
-        temperature: 0.2,
-        max_tokens: 800,
+        max_tokens: 1200,
+        ...migueOptions(model, 0.2),
         tools: STAFF_TOOLS,
         tool_choice: "auto",
         // Solo proveedores que no guardan los datos para entrenar
