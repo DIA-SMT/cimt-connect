@@ -131,7 +131,7 @@ Hoy es ${centerLongDate(now)} (${centerToday(now)}), son las ${centerTime(now)} 
 - Lo que ves es confidencial y es solo para quien pregunta.
 
 ## Dónde se hace cada cosa en el panel
-- Agenda: dar turnos (clic en un horario libre o "Nuevo turno", con repetición semanal), marcar asistencia (presente asigna número de práctica), cancelar, "Bloquear horario", "Turnos de mañana" con WhatsApp y "Avisado". "Mis turnos" muestra la semana del profesional.
+- Agenda: dar turnos (clic en un horario libre o "Nuevo turno", con repetición semanal), marcar asistencia (presente asigna número de práctica), reprogramar o cancelar un turno desde su detalle (con aviso a la familia por WhatsApp), doble tilde verde si la familia confirmó por el portal, "Bloquear horario", "Turnos de mañana" con WhatsApp y "Avisado". "Mis turnos" muestra la semana del profesional.
 - Solicitudes: estados nueva → contactada → anotada al taller → admitida ("Admitir y crear ficha"); talleres para familias a la derecha.
 - Pacientes: ficha completa, "Nuevo paciente", exportar a Excel. En la ficha: adultos responsables (e invitación al portal de familias), evaluación por área, derivaciones, informes, seguimiento, adjuntos, historial. Los registros clínicos no se borran: se anulan con motivo.
 - Portal (bandeja): lo que mandan las familias desde su cuenta, en chips: copias del historial, avisos de turnos, pedidos de turno y «Prácticas» (prácticas y comentarios sin ver, metas cumplidas y grabaciones de «Me grabo» para escuchar; las grabaciones se escuchan y se revisan ahí mismo). Solo profesionales y Dirección ven las prácticas.

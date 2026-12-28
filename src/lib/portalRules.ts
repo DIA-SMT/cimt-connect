@@ -488,6 +488,14 @@ export const HC_TRANSITIONS: Record<HcStatus, readonly HcStaffTarget[]> = {
 export const NOTICE_ACTIONS = ["justificar", "cancelar", "reprogramar", "visto"] as const;
 export type NoticeAction = (typeof NOTICE_ACTIONS)[number];
 
+// Turnos confirmados por la familia, según la respuesta más nueva de cada uno.
+// rows: de la más nueva a la más vieja
+export function confirmedIds(rows: readonly { appointment_id: string; kind: string }[]): Set<string> {
+  const newest = new Map<string, string>();
+  for (const r of rows) if (!newest.has(r.appointment_id)) newest.set(r.appointment_id, r.kind);
+  return new Set([...newest].filter(([, kind]) => kind === "confirmo").map(([id]) => id));
+}
+
 // Cómo quedó un aviso: lo que hizo el equipo, o "asistio" si el turno tiene
 // asistencia "presente" (avisaron que no venían, pero vinieron)
 export type NoticeResolution = Outcome | "asistio";

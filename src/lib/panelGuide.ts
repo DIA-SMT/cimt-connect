@@ -112,7 +112,7 @@ export const PANEL_GUIDES: Record<PanelTab, PanelStep[]> = {
     },
     {
       id: "grilla", title: "La grilla",
-      text: "Cada columna es un profesional. Tocá un turno para abrirlo: ahí marcás si vino, si faltó o si avisó.",
+      text: "Cada columna es un profesional. Tocá un turno para abrirlo: ahí marcás si vino o faltó, y también lo reprogramás o cancelás. El doble tilde verde es que la familia confirmó.",
       targets: ['[data-tour="agenda-grilla"]'],
     },
     {
@@ -126,7 +126,7 @@ export const PANEL_GUIDES: Record<PanelTab, PanelStep[]> = {
     },
     {
       id: "bloquear", title: "Bloquear un horario",
-      text: "Para imprevistos: ese horario queda sin turnos. Se ve en la agenda con el motivo.",
+      text: "Para imprevistos: ese horario queda sin turnos. Si ya había, podés cancelarlos juntos y avisar a cada familia por WhatsApp.",
       targets: [btn("Bloquear horario")],
     },
   ],

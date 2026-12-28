@@ -166,7 +166,7 @@ import {
   CONFIRM_WINDOW_DAYS, HC_CHANNELS, HC_DAILY_MAX, HC_DOC_MAX_FILES, HC_OPEN_STATUSES,
   HC_REJECT_REASONS, HC_TRANSITIONS, NOTICE_ACTIONS, PRIVACY_VERSION, REASON_CODES, REASON_TEXT_MAX,
   addDaysKey as addDays, ageOn, canRequestHc, centerDateOf, centerNow, computeApptDto, computeHcDto,
-  hcVisible, isNoticeOnTime, isValidDni, linkValidity, normalizeCode, normalizeDni, passwordProblem,
+  confirmedIds, hcVisible, isNoticeOnTime, isValidDni, linkValidity, normalizeCode, normalizeDni, passwordProblem,
 } from "@/lib/portalRules";
 import type {
   AccessStatus, ClinicalAction, InfoAction, RecoveryChannel, RelationshipKind, StaffInviteInput, StaffInviteResult, StaffInviteSelfInput,
@@ -3637,6 +3637,11 @@ async function staffApptList(db: Db): Promise<StaffApptRequest[]> {
     .sort((x, y) => y.updated_at.localeCompare(x.updated_at))
     .slice(0, 100);
   return toStaffAppt(db, [...open, ...closed]);
+}
+
+// En producción se lee portal_appointment_responses con la sesión del panel
+export async function staffConfirmedAppts(ids: string[]): Promise<Set<string>> {
+  return confirmedIds(load().responses.filter((r) => ids.includes(r.appointment_id)).sort((x, y) => y.at.localeCompare(x.at)));
 }
 
 // practice (etapa B): chip "Prácticas", solo para perfiles clínicos (para

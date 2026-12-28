@@ -155,6 +155,20 @@ describe("mock: «Dar turno» desde la bandeja", () => {
     expect(req.appointment_cancelled).toBe(true);
   });
 
+  test("al reprogramar el turno enlazado, el pedido pasa al nuevo", async () => {
+    const old = await insertAppt(VALE, day(46), "15:00");
+    ok(await mock.staffApptUpdate({ id: REQ, to: "agendado", appointment_id: old }, STAFF));
+    const moved = await insertAppt(VALE, day(47), "16:00");
+    await cancelAppt(old);
+    // Lo que hace la Agenda (relinkRequest): reabrir y volver a enlazar
+    ok(await mock.staffApptUpdate({ id: REQ, to: "pendiente" }, STAFF));
+    ok(await mock.staffApptUpdate({ id: REQ, to: "agendado", appointment_id: moved }, STAFF));
+    ok(await mock.login("28999888", "familia2026"));
+    const req = ok(await mock.childAppointments(VALE)).turnos.requests.find((r) => r.id === REQ)!;
+    expect(req.appointment).toEqual({ id: moved, date: day(47), time: "16:00" });
+    expect(req.appointment_cancelled).toBe(false);
+  });
+
   test("se cortó la respuesta: el turno se encuentra y volver a enlazarlo no es un error", async () => {
     const date = day(45);
     const id = await insertAppt(VALE, date, "15:00");

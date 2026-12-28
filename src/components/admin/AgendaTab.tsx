@@ -7,19 +7,21 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  Ban, CalendarClock, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, Loader2, MessageCircle, Phone, Printer, Video, BellRing,
+  Ban, CalendarCheck, CalendarClock, CalendarPlus, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Loader2, MessageCircle, Phone, Printer, Video, BellRing,
 } from "lucide-react";
 import { HoursDialog } from "./HoursEditor";
 import { FreeSlots } from "./FreeSlots";
-import { weekdayOfKey } from "@/lib/apptSchedule";
+import { scheduleFormError, weekdayOfKey } from "@/lib/apptSchedule";
 import { closedWindows, hoursSummary, parseWeeklyHours, withinHours } from "@/lib/workHours";
 import { selectClass } from "./fields";
 import { useMine } from "./useMine";
-import { REMINDER_CHANNEL_LABEL, reminderPhone, reminderPhoneKind, setReminder, whatsappLink, type ReminderChannel } from "@/lib/reminders";
+import { FamilyNotice } from "./FamilyNotice";
+import { cancelAppointment, moveAppointment } from "@/lib/apptChange";
+import { REMINDER_CHANNEL_LABEL, canceledMessage, movedMessage, reminderPhone, reminderPhoneKind, setReminder, whatsappLink, type ReminderChannel } from "@/lib/reminders";
 import { AUTONOMY_COLOR, AUTONOMY_HINT, PHONE_KIND_HINT, PHONE_KIND_LABEL } from "@/lib/contact";
 import { RESOLUTION_LABEL, portalStaffApi } from "@/lib/portalStaff";
 import { REASONS, stampLabel } from "@/lib/portal";
-import type { StaffNotice } from "@/lib/portalRules";
+import { centerNow, type StaffNotice } from "@/lib/portalRules";
 import { ScopeToggle } from "./ScopeToggle";
 import { canEditClinical, seesAllPatients, type Staff } from "@/lib/staff";
 import { formatShortDate, todayKey, type ProfessionalOption } from "@/lib/patients";
@@ -89,6 +91,11 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState<{ professional_id: string; time: string; date: string } | null>(null);
+  // Turnos que la familia confirmó por el portal, y pedidos del portal por turno
+  const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
+  const [requestOf, setRequestOf] = useState<ReadonlyMap<string, string>>(new Map());
+  const [moving, setMoving] = useState<AgendaAppointment | null>(null);
+  const [moved, setMoved] = useState<{ from: AgendaAppointment; to: BookedAppt } | null>(null);
   const [openApptId, setOpenApptId] = useState<string | null>(null);
   const [blocking, setBlocking] = useState(false);
   const [showTomorrow, setShowTomorrow] = useState(false);
@@ -132,8 +139,22 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
         if (!map.has(n.appointment_id)) map.set(n.appointment_id, n);
       }
       setNotices(map);
+      setRequestOf(new Map(inbox.data.turnos.filter((r) => r.appointment).map((r) => [r.appointment!.id, r.id])));
     }
     setLoading(false);
+    if (!a.error) setConfirmed(await portalStaffApi.confirmedAppts(((a.data ?? []) as AgendaAppointment[]).map((x) => x.id)));
+  }
+
+  // Si el turno que se movió era de un pedido del portal, el pedido pasa a
+  // mostrar el nuevo (si no, la familia lo vería como cancelado)
+  async function relinkRequest(oldId: string, newId: string) {
+    const id = requestOf.get(oldId);
+    if (!id) return;
+    const reopened = await portalStaffApi.apptUpdate({ id, to: "pendiente" });
+    const linked = reopened.ok && await portalStaffApi.apptUpdate({ id, to: "agendado", appointment_id: newId });
+    if (!linked || !linked.ok) {
+      toast.warning("El turno se reprogramó, pero el pedido del portal no quedó enlazado. Revisalo en Portal → Pedidos de turno.", { duration: 10000 });
+    }
   }
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,6 +255,9 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
         <Legend color="var(--status-pending-bg)" label="Pendiente" />
         <Legend color="var(--status-available-bg)" label="Presente" />
         <Legend color="var(--status-occupied-bg)" label="Ausente" />
+        {portalStaffApi.enabled && (
+          <span className="inline-flex items-center gap-1"><CheckCheck className="h-3.5 w-3.5 text-[color:var(--status-available)]" aria-hidden /> La familia confirmó</span>
+        )}
         {weekend && <span className="font-semibold text-[color:var(--status-occupied)]">Fin de semana: el centro no atiende</span>}
         {mine.needsLink && (
           <span className="rounded-full bg-[color:var(--status-pending-bg)] px-2 py-0.5 font-semibold text-[color:var(--status-pending)]">
@@ -347,7 +371,7 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
                         style={{ top: (now - AGENDA_START_MIN) * PX_PER_MIN }} />
                     )}
                     {colAppts.map((a) => (
-                      <ApptBlock key={a.id} appt={a} notice={notices.get(a.id)} onClick={(e) => { e.stopPropagation(); setOpenApptId(a.id); }} />
+                      <ApptBlock key={a.id} appt={a} notice={notices.get(a.id)} confirmed={confirmed.has(a.id)} onClick={(e) => { e.stopPropagation(); setOpenApptId(a.id); }} />
                     ))}
                   </div>
                 </div>
@@ -372,8 +396,30 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
           onSaved={() => { setCreating(null); load(); }}
         />
       )}
+      {moving && moving.patients && moving.patient_id && (
+        <NewAppointmentDialog
+          professionals={professionals}
+          title="Reprogramar turno"
+          fixedPatient={{ id: moving.patient_id, first_name: moving.patients.first_name, last_name: moving.patients.last_name, dni: moving.patients.dni }}
+          moving={moving}
+          initial={{ professional_id: moving.professional_id ?? "", date: moving.appointment_date, time: moving.appointment_time.slice(0, 5) }}
+          onClose={() => setMoving(null)}
+          onSaved={() => load()}
+          onMoved={async (to, newId) => {
+            const from = moving;
+            setMoving(null);
+            setMoved({ from, to });
+            await relinkRequest(from.id, newId);
+            load(true);
+          }}
+        />
+      )}
+      {moved && <MovedDialog {...moved} professionals={professionals} onClose={() => setMoved(null)} />}
       {openAppt && (
         <AppointmentDialog
+          key={openAppt.id}
+          confirmed={confirmed.has(openAppt.id)}
+          onMove={() => { setOpenApptId(null); setMoving(openAppt); }}
           appt={openAppt}
           professional={professionals.find((p) => p.id === openAppt.professional_id)}
           staff={staff}
@@ -412,11 +458,12 @@ const NOTICE_TAG: Record<"pendiente" | "reprogramar" | "visto", string> = {
   visto: "avisó",
 };
 
-function ApptBlock({ appt: a, notice, onClick }: { appt: AgendaAppointment; notice?: StaffNotice; onClick: (e: React.MouseEvent) => void }) {
+function ApptBlock({ appt: a, notice, confirmed, onClick }: { appt: AgendaAppointment; notice?: StaffNotice; confirmed: boolean; onClick: (e: React.MouseEvent) => void }) {
   const ns = noticeState(notice);
   const start = toMinutes(a.appointment_time);
   const height = Math.max(a.duration_minutes * PX_PER_MIN - 3, 20);
   const compact = height < 44;
+  const showConfirmed = confirmed && !a.attendance;
   const style = a.attendance === "presente" ? "bg-[color:var(--status-available-bg)] border-l-[color:var(--status-available)]"
     : a.attendance === "ausente" ? "bg-[color:var(--status-occupied-bg)] border-l-[color:var(--status-occupied)]"
     : a.attendance === "justificado" ? "bg-muted border-l-muted-foreground/50"
@@ -426,7 +473,7 @@ function ApptBlock({ appt: a, notice, onClick }: { appt: AgendaAppointment; noti
   const time = `${a.appointment_time.slice(0, 5)}–${fromMinutes(start + a.duration_minutes)}`;
   return (
     <button onClick={onClick}
-      title={`${time} · ${name}${ns === "pendiente" ? " · La familia avisó que no viene (sin resolver)" : ns === "reprogramar" ? " · Hay que reprogramarlo: la familia avisó que no viene" : ns === "visto" ? " · La familia avisó que no viene" : ""}`}
+      title={`${time} · ${name}${ns === "pendiente" ? " · La familia avisó que no viene (sin resolver)" : ns === "reprogramar" ? " · Hay que reprogramarlo: la familia avisó que no viene" : ns === "visto" ? " · La familia avisó que no viene" : showConfirmed ? " · La familia confirmó que viene" : ""}`}
       className={`absolute inset-x-1.5 z-[6] overflow-hidden rounded-lg border border-black/5 border-l-4 px-2 text-left leading-tight shadow-sm transition hover:z-20 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${compact ? "py-0.5" : "py-1"} ${style} ${ns === "pendiente" ? "ring-2 ring-[oklch(0.6_0.19_25)]" : ns === "reprogramar" ? "ring-2 ring-[oklch(0.75_0.15_70)]" : ""}`}
       style={{ top: (start - AGENDA_START_MIN) * PX_PER_MIN + 1.5, height }}>
       {compact ? (
@@ -434,6 +481,7 @@ function ApptBlock({ appt: a, notice, onClick }: { appt: AgendaAppointment; noti
           {ns === "pendiente" && <BellRing className="h-3 w-3 shrink-0" style={{ color: NOTICE_RED }} aria-label="La familia avisó que no viene" />}
           <span className="font-semibold tabular-nums">{a.appointment_time.slice(0, 5)}</span>
           <span className="truncate font-medium">{name}</span>
+          {showConfirmed && <CheckCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[color:var(--status-available)]" aria-label="La familia confirmó" />}
         </div>
       ) : (
         <>
@@ -449,6 +497,7 @@ function ApptBlock({ appt: a, notice, onClick }: { appt: AgendaAppointment; noti
                 {a.attendance === "justificado" ? "just." : a.attendance}
               </span>
             )}
+            {showConfirmed && !ns && <CheckCheck className="ml-auto h-3.5 w-3.5 shrink-0 text-[color:var(--status-available)]" aria-label="La familia confirmó" />}
           </div>
           <div className="truncate text-[13px] font-semibold text-foreground">{name}</div>
         </>
@@ -477,14 +526,17 @@ export type BookedAppt = {
 
 // También se abre al admitir una derivación y desde la ficha (DarTurno.tsx):
 // con el paciente fijo (fixedPatient) y, al guardar, onBooked
-export function NewAppointmentDialog({ professionals, initial, fixedPatient, title, onClose, onSaved, onBooked }: {
+// y al reprogramar (moving): mismo formulario con los datos del turno, sin repetir
+export function NewAppointmentDialog({ professionals, initial, fixedPatient, title, moving, onClose, onSaved, onBooked, onMoved }: {
   professionals: ProfessionalOption[];
   initial: { professional_id: string; time: string; date: string; modality?: Modality; consultation_type?: "primera_vez" | "seguimiento" };
   fixedPatient?: PatientLite;
   title?: string;
+  moving?: AgendaAppointment;
   onClose: () => void;
   onSaved: () => void;
   onBooked?: (b: BookedAppt) => void;
+  onMoved?: (b: BookedAppt, newId: string) => void;
 }) {
   const activePros = professionals.filter((p) => p.active !== false);
   const [patients, setPatients] = useState<PatientLite[]>([]);
@@ -495,10 +547,10 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
   const [form, setForm] = useState({
     date: initial.date,
     time: initial.time,
-    duration: String(pro?.session_minutes ?? 30),
-    modality: initial.modality ?? ("presencial" as Modality),
-    consultation_type: initial.consultation_type ?? ("seguimiento" as "primera_vez" | "seguimiento"),
-    reason: "",
+    duration: String(moving?.duration_minutes ?? pro?.session_minutes ?? 30),
+    modality: moving?.modality ?? initial.modality ?? ("presencial" as Modality),
+    consultation_type: moving?.consultation_type ?? initial.consultation_type ?? ("seguimiento" as "primera_vez" | "seguimiento"),
+    reason: moving && moving.reason !== "Sesión" ? moving.reason : "",
     repeat: "1",
   });
   const [saving, setSaving] = useState(false);
@@ -529,6 +581,26 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
     if (!duration || duration < 10 || duration > 180) { toast.error("Duración inválida"); return; }
     if (start < AGENDA_START_MIN || start + duration > AGENDA_END_MIN) {
       toast.error("El turno tiene que estar entre las 07:00 y las 18:00"); return;
+    }
+    if (moving) {
+      const now = centerNow();
+      const problem = scheduleFormError({ professionalId, date: form.date, time: form.time, duration }, now.date, toMinutes(now.time));
+      if (problem) { toast.error(problem); return; }
+      if (professionalId === moving.professional_id && form.date === moving.appointment_date && form.time === moving.appointment_time.slice(0, 5)) {
+        toast.error("Elegí otro día, hora o profesional"); return;
+      }
+      setSaving(true);
+      const target = {
+        professional_id: professionalId, appointment_date: form.date, appointment_time: form.time, duration_minutes: duration,
+        modality: form.modality, consultation_type: form.consultation_type,
+      };
+      const r = await moveAppointment(supabase, moving, { ...target, reason: form.reason.trim() || "Sesión" });
+      setSaving(false);
+      onSaved(); // también si falló: pudo haber cambiado algo
+      if (!r.ok) { toast.error(r.error, { duration: 10000 }); return; }
+      toast.success("Turno reprogramado");
+      onMoved?.({ ...target, patient_id: patient.id, weekly: 1 }, r.id);
+      return;
     }
     const repeat = Math.min(Math.max(Number(form.repeat) || 1, 1), 16);
     setSaving(true);
@@ -569,7 +641,7 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
       <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl text-[color:var(--primary-deep)]">{title ?? "Nuevo turno"}</DialogTitle>
-          <DialogDescription>{fixedPatient ? "Elegí un horario libre o cargá día y hora a mano." : "El paciente tiene que estar admitido (con ficha)."}</DialogDescription>
+          <DialogDescription>{moving ? `Hoy lo tiene el ${longDate(moving.appointment_date)} a las ${moving.appointment_time.slice(0, 5)} hs. Al guardar, ese turno se cancela solo.` : fixedPatient ? "Elegí un horario libre o cargá día y hora a mano." : "El paciente tiene que estar admitido (con ficha)."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="na-patient">Paciente</Label>
@@ -635,13 +707,13 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
               <option value="seguimiento">Seguimiento</option>
             </select>
           </div>
-          <div className="space-y-1.5">
+          {!moving && <div className="space-y-1.5">
             <Label htmlFor="na-repeat">Repetir cada semana</Label>
             <select id="na-repeat" value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })} className={selectClass}>
               <option value="1">No, solo este turno</option>
               {[4, 8, 12, 16].map((n) => <option key={n} value={n}>{n} semanas</option>)}
             </select>
-          </div>
+          </div>}
         </div>
         {(() => {
           // Fuera del horario de atención: se avisa, no se frena (excepciones)
@@ -661,8 +733,38 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
           <Button onClick={save} disabled={saving} className="bg-primary text-primary-foreground hover:bg-[color:var(--primary-deep)]">
             {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-            Agendar
+            {moving ? "Reprogramar" : "Agendar"}
           </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Turno reprogramado: el cambio y avisar a la familia
+function MovedDialog({ from, to, professionals, onClose }: {
+  from: AgendaAppointment; to: BookedAppt; professionals: ProfessionalOption[]; onClose: () => void;
+}) {
+  const appt = { ...to, patients: from.patients };
+  const pro = professionals.find((p) => p.id === to.professional_id);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 font-display text-2xl text-[color:var(--primary-deep)]">
+            <CalendarCheck className="h-6 w-6" aria-hidden /> Turno reprogramado
+          </DialogTitle>
+          <DialogDescription>{from.patients && `${from.patients.last_name}, ${from.patients.first_name}`}</DialogDescription>
+        </DialogHeader>
+        <div className="rounded-2xl border border-border/60 bg-[color:var(--primary-soft)]/40 p-4 text-sm">
+          <p className="text-muted-foreground line-through">{longDate(from.appointment_date)} a las {from.appointment_time.slice(0, 5)} hs</p>
+          <p className="font-semibold first-letter:uppercase">{longDate(to.appointment_date)} a las {to.appointment_time.slice(0, 5)} hs</p>
+          <p className="text-muted-foreground">{pro?.name ?? "Sin profesional"} · {to.modality === "telemedicina" ? "Telemedicina" : "Presencial"}</p>
+        </div>
+        <FamilyNotice appt={appt} message={movedMessage(from, appt, pro?.name)}
+          footnote="El recordatorio del día anterior se manda igual desde la Agenda." />
+        <div className="flex justify-end border-t border-border/60 pt-3">
+          <Button onClick={onClose} className="bg-primary text-primary-foreground hover:bg-[color:var(--primary-deep)]">Listo</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -671,11 +773,13 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
 
 // ─── Detalle del turno: asistencia, práctica y nota de la sesión ─────────────
 
-function AppointmentDialog({ appt: a, professional, staff, notice, onOpenNotices, onClose, onChanged, onOpenPatient }: {
+function AppointmentDialog({ appt: a, professional, staff, notice, confirmed, onMove, onOpenNotices, onClose, onChanged, onOpenPatient }: {
   appt: AgendaAppointment;
   professional?: ProfessionalOption;
   staff: Staff;
   notice?: StaffNotice;
+  confirmed: boolean;
+  onMove: () => void;
   onOpenNotices?: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -703,12 +807,13 @@ function AppointmentDialog({ appt: a, professional, staff, notice, onOpenNotices
   async function cancel() {
     if (!window.confirm("¿Cancelar este turno? Queda registrado en el historial.")) return;
     setBusy(true);
-    const { error } = await supabase.from("appointments").update({ status: "cancelado" }).eq("id", a.id);
+    const ok = await cancelAppointment(supabase, a.id);
     setBusy(false);
-    if (error) { toast.error("No se pudo cancelar"); return; }
-    toast.success("Turno cancelado");
     onChanged();
-    onClose();
+    if (!ok) { toast.error("No se pudo cancelar: puede que el turno haya cambiado"); return; }
+    toast.success("Turno cancelado");
+    // Queda abierto para avisarle a la familia (si el turno todavía no pasó)
+    if (!upcoming) onClose();
   }
 
   async function saveNote() {
@@ -725,6 +830,8 @@ function AppointmentDialog({ appt: a, professional, staff, notice, onOpenNotices
   }
 
   const p = a.patients;
+  const now = centerNow();
+  const upcoming = `${a.appointment_date} ${a.appointment_time.slice(0, 5)}` > `${now.date} ${now.time}`;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
@@ -754,6 +861,12 @@ function AppointmentDialog({ appt: a, professional, staff, notice, onOpenNotices
           <div><dt className="text-xs text-muted-foreground">Tipo</dt><dd className="font-medium">{a.consultation_type === "primera_vez" ? "Primera vez" : "Seguimiento"}</dd></div>
         </dl>
         {notice && <NoticeBox notice={notice} onOpenNotices={onOpenNotices} />}
+        {confirmed && a.status !== "cancelado" && !a.attendance && (
+          <p className="flex items-center gap-1.5 rounded-xl bg-[color:var(--status-available-bg)] px-3 py-2 text-sm font-semibold text-[color:var(--status-available)]">
+            <CheckCheck className="h-4 w-4 shrink-0" aria-hidden /> La familia confirmó por el portal que viene
+          </p>
+        )}
+        {a.status === "cancelado" && p && upcoming && <FamilyNotice appt={a} message={canceledMessage(a)} />}
         {a.status !== "cancelado" && p && (
           <ul className="rounded-xl border border-border/60 text-sm">
             <ReminderRow appt={a} professionalName={professional?.name} staffEmail={staff.email} compact
@@ -809,7 +922,16 @@ function AppointmentDialog({ appt: a, professional, staff, notice, onOpenNotices
 
         <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 pt-3">
           {a.status !== "cancelado" ? (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={cancel} className="text-[color:var(--status-occupied)]">Cancelar turno</Button>
+            <div className="flex flex-wrap gap-2">
+              {!a.attendance && upcoming && p && (
+                <Button size="sm" variant="outline" disabled={busy} onClick={onMove}>
+                  <CalendarClock className="mr-1.5 h-3.5 w-3.5" /> Reprogramar
+                </Button>
+              )}
+              {!a.attendance && (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={cancel} className="text-[color:var(--status-occupied)]">Cancelar turno</Button>
+              )}
+            </div>
           ) : <span className="text-sm font-semibold text-[color:var(--status-occupied)]">Turno cancelado</span>}
           {a.patient_id && (
             <Button size="sm" variant="outline" onClick={() => onOpenPatient(a.patient_id!)}>Ver ficha</Button>
@@ -834,6 +956,8 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
   const [affected, setAffected] = useState<AgendaAppointment[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [canceled, setCanceled] = useState<ReadonlySet<string>>(new Set());
+  const pending = (affected ?? []).filter((a) => !canceled.has(a.id));
 
   const block: ScheduleBlock = {
     id: "preview", block_date: form.date, active: true,
@@ -847,7 +971,7 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
     let cancelled = false;
     supabase.from("appointments").select(APPT_SELECT).eq("appointment_date", form.date).neq("status", "cancelado")
       .then(({ data }: { data: AgendaAppointment[] | null }) => {
-        if (!cancelled) setAffected((data ?? []).filter((a) => blockAffects(block, a)));
+        if (!cancelled) setAffected((data ?? []).filter((a) => !a.attendance && blockAffects(block, a)));
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -869,13 +993,17 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
   }
 
   async function cancelAffected() {
-    if (!affected?.length || !window.confirm(`¿Cancelar los ${affected.length} turnos afectados?`)) return;
+    if (!pending.length || !window.confirm(pending.length === 1 ? "¿Cancelar el turno afectado?" : `¿Cancelar los ${pending.length} turnos afectados?`)) return;
     setSaving(true);
-    for (const a of affected) await supabase.from("appointments").update({ status: "cancelado" }).eq("id", a.id);
+    const done = new Set(canceled);
+    for (const a of pending) if (await cancelAppointment(supabase, a.id)) done.add(a.id);
+    setCanceled(done);
     setSaving(false);
-    toast.success("Turnos cancelados");
+    const ok = done.size - canceled.size;
+    const failed = pending.length - ok;
+    if (ok) toast.success(ok === 1 ? "Turno cancelado" : `${ok} turnos cancelados`);
+    if (failed) toast.error(`${failed === 1 ? "Un turno no se pudo" : `${failed} turnos no se pudieron`} cancelar. Probá de nuevo o revisalo en la agenda.`, { duration: 8000 });
     onSaved();
-    onClose();
   }
 
   const proName = new Map(professionals.map((p) => [p.id, p.name]));
@@ -941,11 +1069,11 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
                   <li key={a.id} className="flex flex-wrap justify-between gap-2 p-2">
                     <span><strong>{a.appointment_time.slice(0, 5)}</strong> {a.patients ? `${a.patients.last_name}, ${a.patients.first_name}` : "—"}
                       <span className="text-muted-foreground"> · {a.professional_id ? proName.get(a.professional_id) : "sin profesional"}</span></span>
-                    {a.patients && <a href={`tel:${a.patients.phone.replace(/[^\d+]/g, "")}`} className="font-semibold hover:underline">{a.patients.phone}</a>}
+                    <AffectedContact appt={a} canceled={canceled.has(a.id)} />
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-muted-foreground">Hay que avisarles. Si querés, después de bloquear podés cancelarlos todos juntos.</p>
+              <p className="text-xs text-muted-foreground">{canceled.size > 0 ? "«Avisar» abre WhatsApp con el mensaje escrito: solo falta tocar enviar." : "Hay que avisarles. Después de bloquear podés cancelarlos todos juntos y avisar a cada familia."}</p>
             </>
           )}
         </div>
@@ -953,9 +1081,9 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={saving}>{saved ? "Cerrar" : "Cancelar"}</Button>
           {saved ? (
-            affected && affected.length > 0 && (
+            pending.length > 0 && (
               <Button onClick={cancelAffected} disabled={saving} className="bg-[color:var(--status-occupied)] text-white hover:opacity-90">
-                Cancelar los {affected.length} turnos
+                {pending.length === 1 ? "Cancelar el turno" : `Cancelar los ${pending.length} turnos`}
               </Button>
             )
           ) : (
@@ -970,12 +1098,32 @@ function BlockDialog({ professionals, initialDate, onClose, onSaved }: {
   );
 }
 
+// Turno afectado por un bloqueo: teléfono y, ya cancelado, WhatsApp con el aviso
+function AffectedContact({ appt: a, canceled }: { appt: AgendaAppointment; canceled: boolean }) {
+  const [opened, setOpened] = useState(false);
+  const phone = reminderPhone(a);
+  const wa = canceled ? whatsappLink(a, undefined, canceledMessage(a, true)) : null;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {canceled && <span className="text-xs font-semibold text-[color:var(--status-occupied)]">Cancelado</span>}
+      {phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="font-semibold hover:underline">{phone}</a>}
+      {wa && (
+        <Button size="sm" variant="outline" className="h-8 border-[#25D366]/50 text-[#128C7E] hover:bg-[#25D366]/10"
+          onClick={() => { window.open(wa, "_blank", "noopener"); setOpened(true); }}>
+          {opened ? <Check className="mr-1 h-3.5 w-3.5" /> : <MessageCircle className="mr-1 h-3.5 w-3.5" />} {opened ? "WhatsApp abierto" : "Avisar"}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 // ─── Turnos de mañana (para los recordatorios) ───────────────────────────────
 
 // Fila de recordatorio: WhatsApp con el mensaje armado y marca de "avisado"
-function ReminderRow({ appt: a, notice, professionalName, staffEmail, compact = false, onChange }: {
+function ReminderRow({ appt: a, notice, confirmed = false, professionalName, staffEmail, compact = false, onChange }: {
   appt: AgendaAppointment;
   notice?: StaffNotice;
+  confirmed?: boolean;
   professionalName?: string;
   staffEmail: string;
   compact?: boolean;
@@ -1024,6 +1172,11 @@ function ReminderRow({ appt: a, notice, professionalName, staffEmail, compact = 
             <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold" style={{ color: NOTICE_RED }}>
               <BellRing className="h-3.5 w-3.5" aria-hidden />
               La familia avisó por el portal que no viene{noticeState(notice) === "pendiente" ? " (sin resolver)" : ` · ${RESOLUTION_LABEL[notice!.resolution!]}`}
+            </p>
+          )}
+          {confirmed && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[color:var(--status-available)]">
+              <CheckCheck className="h-3.5 w-3.5" aria-hidden /> La familia confirmó por el portal
             </p>
           )}
           {sentInfo}
@@ -1079,7 +1232,7 @@ function NoticeBox({ notice: n, onOpenNotices }: { notice: StaffNotice; onOpenNo
         {[n.requester_name && `Avisó ${n.requester_name}`, stampLabel(n.at), reason, n.reason_text && `«${n.reason_text}»`].filter(Boolean).join(" · ")}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {state === "pendiente" ? "Todavía nadie lo resolvió." : `Resuelto: ${RESOLUTION_LABEL[n.resolution!]}${state === "reprogramar" ? ". Hay que darle otro turno y cancelar este." : "."}`}
+        {state === "pendiente" ? "Todavía nadie lo resolvió." : `Resuelto: ${RESOLUTION_LABEL[n.resolution!]}${state === "reprogramar" ? ". Tocá «Reprogramar» para darle otro turno." : "."}`}
       </p>
       {state === "pendiente" && onOpenNotices && (
         <Button size="sm" onClick={onOpenNotices} className="mt-2 h-8 bg-[oklch(0.55_0.2_25)] text-white hover:bg-[oklch(0.48_0.2_25)]">
@@ -1100,24 +1253,28 @@ function TomorrowDialog({ professionals, professionalId, staffEmail, notices, on
 }) {
   const day = nextWorkday(todayKey());
   const [list, setList] = useState<AgendaAppointment[] | null>(null);
+  const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const proName = new Map(professionals.map((p) => [p.id, p.name]));
 
   useEffect(() => {
     let q = supabase.from("appointments").select(APPT_SELECT).eq("appointment_date", day).neq("status", "cancelado");
     if (professionalId) q = q.eq("professional_id", professionalId);
-    q.order("appointment_time").then(({ data }: { data: AgendaAppointment[] | null }) => setList(data ?? []));
+    q.order("appointment_time").then(async ({ data }: { data: AgendaAppointment[] | null }) => {
+      setList(data ?? []);
+      setConfirmed(await portalStaffApi.confirmedAppts((data ?? []).map((a) => a.id)));
+    });
   }, [day, professionalId]);
 
   function print() {
     if (!list) return;
     const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    const rows = list.map((a) => `<tr><td>${a.appointment_time.slice(0, 5)}</td><td>${esc(a.patients ? `${a.patients.last_name}, ${a.patients.first_name}` : "—")}</td><td>${esc(a.patients?.phone ?? "")}${a.patients?.guardian_phone ? ` / ${esc(a.patients.guardian_phone)}` : ""}</td><td>${esc(a.professional_id ? proName.get(a.professional_id) ?? "" : "")}</td><td>${a.modality === "telemedicina" ? "Telemedicina" : "Presencial"}</td><td style="width:70px;text-align:center">${a.reminder_sent_at ? "✓" : ""}</td></tr>`).join("");
+    const rows = list.map((a) => `<tr><td>${a.appointment_time.slice(0, 5)}</td><td>${esc(a.patients ? `${a.patients.last_name}, ${a.patients.first_name}` : "—")}</td><td>${esc(a.patients?.phone ?? "")}${a.patients?.guardian_phone ? ` / ${esc(a.patients.guardian_phone)}` : ""}</td><td>${esc(a.professional_id ? proName.get(a.professional_id) ?? "" : "")}</td><td>${a.modality === "telemedicina" ? "Telemedicina" : "Presencial"}</td><td style="width:70px;text-align:center">${a.reminder_sent_at ? "✓" : ""}</td><td style="width:70px;text-align:center">${confirmed.has(a.id) ? "✓" : ""}</td></tr>`).join("");
     const w = window.open("", "_blank");
     if (!w) { toast.error("Permití las ventanas emergentes para imprimir"); return; }
     w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Turnos del ${formatShortDate(day)}</title>
       <style>html{color-scheme:light;background:#fff}body{font-family:system-ui,sans-serif;margin:24px;font-size:12pt;color:#1a2b3c}h1{font-size:15pt}table{border-collapse:collapse;width:100%}
       td,th{border:1px solid #ccd;padding:6px;text-align:left}th{background:#eef3f8}</style></head><body>
-      <h1>CIMT — Turnos del ${esc(longDate(day))}</h1><table><tr><th>Hora</th><th>Paciente</th><th>Teléfono</th><th>Profesional</th><th>Modalidad</th><th>Avisado</th></tr>${rows}</table>
+      <h1>CIMT — Turnos del ${esc(longDate(day))}</h1><table><tr><th>Hora</th><th>Paciente</th><th>Teléfono</th><th>Profesional</th><th>Modalidad</th><th>Avisado</th><th>Confirmó</th></tr>${rows}</table>
       <script>window.onload=()=>window.print()</script></body></html>`);
     w.document.close();
   }
@@ -1139,13 +1296,13 @@ function TomorrowDialog({ professionals, professionalId, staffEmail, notices, on
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="font-semibold text-[color:var(--primary-deep)]">
-                {list.filter((a) => a.reminder_sent_at).length} de {list.length} avisados
+                {list.filter((a) => a.reminder_sent_at).length} de {list.length} avisados{confirmed.size > 0 && ` · ${confirmed.size} ${confirmed.size === 1 ? "confirmó" : "confirmaron"} por el portal`}
               </span>
               <span className="text-xs text-muted-foreground">WhatsApp abre el mensaje ya escrito; solo hay que tocar enviar.</span>
             </div>
             <ul className="divide-y divide-border/60 rounded-xl border border-border/60 text-sm">
               {list.map((a) => (
-                <ReminderRow key={a.id} appt={a} notice={notices.get(a.id)}
+                <ReminderRow key={a.id} appt={a} notice={notices.get(a.id)} confirmed={confirmed.has(a.id)}
                   professionalName={a.professional_id ? proName.get(a.professional_id) : undefined}
                   staffEmail={staffEmail}
                   onChange={(patch) => setList((prev) => prev?.map((x) => (x.id === a.id ? { ...x, ...patch } : x)) ?? prev)} />

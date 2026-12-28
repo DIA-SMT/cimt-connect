@@ -14,6 +14,7 @@ import type { ApptReqRejectReason, ApptReqStaffTarget, ApptReqStatus, StaffApptR
 import type { PracticeAction, StaffPracticeDTO } from "@/lib/practiceRules";
 import type { AiDraftRequest, AiDraftResult } from "@/lib/aiDraftRules";
 import type { RecordingsAction, RecordingsResult } from "@/lib/recordingRules";
+import { confirmedIds } from "@/lib/portalRules";
 import type {
   HcEventKind, HcRejectReason, HcSendAcks, HcStaffTarget, HcStatus, NoticeAction, NoticeResolution,
   StaffHcRequest, StaffInbox, StaffInboxCount, StaffRecovery,
@@ -228,6 +229,16 @@ export const portalStaffApi = {
     if (!PORTAL_ENABLED) return UNAVAILABLE;
     if (MOCK) return (await mock()).staffInbox();
     return staffCall({ action: "list" }, "inbox");
+  },
+  // Turnos (de los que se pasan) que la familia confirmó por el portal: vale la
+  // respuesta más nueva de cada uno. El equipo lee esa tabla con su sesión
+  // (cada profesional, solo lo suyo). Vacío si no se pudo leer
+  async confirmedAppts(ids: string[]): Promise<Set<string>> {
+    if (!PORTAL_ENABLED || !ids.length) return new Set();
+    if (MOCK) return (await mock()).staffConfirmedAppts(ids);
+    const { data, error } = await supabase.from("portal_appointment_responses")
+      .select("appointment_id, kind, created_at").in("appointment_id", ids).order("created_at", { ascending: false });
+    return error ? new Set() : confirmedIds(data ?? []);
   },
   async inboxCount(): Promise<StaffInboxCount | null> {
     if (!PORTAL_ENABLED) return null;

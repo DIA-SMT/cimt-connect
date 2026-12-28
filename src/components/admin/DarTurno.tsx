@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CalendarCheck, FileUser, Loader2, MessageCircle, Phone } from "lucide-react";
+import { CalendarCheck, FileUser, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { type BookedAppt, type PatientLite, NewAppointmentDialog } from "./AgendaTab";
 import { type Modality, fromMinutes, longDate, toMinutes } from "@/lib/agenda";
-import { type PhoneKind, PHONE_KIND_LABEL, acceptsWhatsApp } from "@/lib/contact";
+import type { PhoneKind } from "@/lib/contact";
 import { todayKey, type ProfessionalOption } from "@/lib/patients";
-import { bookedMessage, reminderPhone, reminderPhoneKind, whatsappLink } from "@/lib/reminders";
+import { bookedMessage } from "@/lib/reminders";
+import { FamilyNotice } from "./FamilyNotice";
 
 // «Dar turno» en un solo recorrido: el diálogo de Nuevo turno con el paciente
 // ya elegido (y sus horarios libres) y, al guardarlo, el aviso a la familia
@@ -101,26 +102,12 @@ function BookedDialog({ booked: b, contact, professionals, onClose, onOpenPatien
   onClose: () => void;
   onOpenPatient?: (patientId: string) => void;
 }) {
-  const [sent, setSent] = useState(false);
   const pro = professionals.find((p) => p.id === b.professional_id);
   const appt = {
     appointment_date: b.appointment_date, appointment_time: b.appointment_time, modality: b.modality,
     consultation_type: b.consultation_type, patients: contact,
   };
-  const phone = reminderPhone(appt);
-  const kind = reminderPhoneKind(appt);
-  const wa = whatsappLink(appt, pro?.name, bookedMessage(appt, pro?.name, b.weekly));
-  const minor = contact.patient_type !== "adulto";
-  const to = minor && contact.guardian_phone && phone === contact.guardian_phone
-    ? `${contact.guardian_name ?? "el adulto responsable"} (adulto responsable)`
-    : `${contact.first_name} ${contact.last_name}`;
   const time = fromMinutes(toMinutes(b.appointment_time));
-
-  function openWhatsApp() {
-    if (!wa) return;
-    window.open(wa, "_blank", "noopener");
-    setSent(true);
-  }
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -141,32 +128,8 @@ function BookedDialog({ booked: b, contact, professionals, onClose, onOpenPatien
           </p>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-sm font-semibold">Avisarle a la familia</p>
-          {!phone ? (
-            <p className="text-sm text-muted-foreground">La ficha no tiene teléfono cargado: cargalo en Datos para poder avisar.</p>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">
-                A {to} · {phone}{kind && ` · ${PHONE_KIND_LABEL[kind]}`}
-              </p>
-              {wa ? (
-                <Button onClick={openWhatsApp} className="w-full bg-[#1f8f4e] text-white hover:bg-[#18733e]">
-                  <MessageCircle className="mr-1.5 h-4 w-4" /> {sent ? "Abrir WhatsApp de nuevo" : "Avisar por WhatsApp"}
-                </Button>
-              ) : (
-                <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  {acceptsWhatsApp(kind) ? "No pudimos leer el número para WhatsApp." : "Este teléfono no tiene WhatsApp."} Avisale por llamada.
-                </p>
-              )}
-              <Button asChild variant="outline" className="w-full">
-                <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}><Phone className="mr-1.5 h-4 w-4" /> Llamar</a>
-              </Button>
-              {sent && <p role="status" className="text-xs text-muted-foreground">Se abrió WhatsApp con el mensaje escrito: falta tocar «Enviar».</p>}
-              <p className="text-xs text-muted-foreground">El recordatorio del día anterior se manda igual desde la Agenda.</p>
-            </>
-          )}
-        </div>
+        <FamilyNotice appt={appt} message={bookedMessage(appt, pro?.name, b.weekly)}
+          footnote="El recordatorio del día anterior se manda igual desde la Agenda." />
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-3">
           {onOpenPatient && (

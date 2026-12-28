@@ -104,6 +104,29 @@ export function bookedMessage(
     `Ya tenemos ${who}: ${m.when}${m.withPro}, ${m.where}.${repeat} ${m.cancel}`;
 }
 
+// "el turno de Martín del lunes 02/11 a las 10:00 hs" ("de hoy", "de mañana")
+function oldTurn(a: ApptContact, m: ReturnType<typeof messageParts>): string {
+  const who = m.minor && a.patients ? `el turno de ${a.patients.first_name}` : "tu turno";
+  return `${who} ${m.when.startsWith("el ") ? `del ${m.when.slice(3)}` : `de ${m.when}`}`;
+}
+
+const INTRO = "Te escribimos del CIMT (Dirección Centro Integral Municipal de Tartamudez).";
+
+// Aviso de turno cancelado. byCenter: lo canceló el centro por un imprevisto
+// (al bloquear un horario). Sin motivo ni datos clínicos
+export function canceledMessage(a: ApptContact, byCenter = false): string {
+  const m = messageParts(a);
+  return `${m.greeting} ${INTRO} ${byCenter ? "Por un imprevisto en el centro, tuvimos que cancelar" : "Te avisamos que se canceló"} ${oldTurn(a, m)}. ` +
+    `Para coordinar otro día, respondé este mensaje o llamanos al ${CENTER.phoneDisplay}. ¡Gracias!`;
+}
+
+// Aviso de turno reprogramado: el que tenía y el nuevo
+export function movedMessage(from: ApptContact, to: ApptContact, professionalName?: string): string {
+  const m = messageParts(to, professionalName);
+  return `${m.greeting} ${INTRO} Cambiamos ${oldTurn(from, messageParts(from))}. ` +
+    `El nuevo turno es ${m.when}${m.withPro}, ${m.where}. ${m.cancel}`;
+}
+
 // El tipo del teléfono al que se le escribe (mismo criterio que reminderPhone)
 export function reminderPhoneKind(a: Pick<AgendaAppointment, "patients">): PhoneKind | null {
   const p = a.patients;

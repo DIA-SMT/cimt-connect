@@ -435,6 +435,11 @@ class MockQueryBuilder {
     return this;
   }
 
+  is(col: string, value: null | boolean) {
+    this._filters.push((row) => (row[col] ?? null) === value);
+    return this;
+  }
+
   in(col: string, values: readonly unknown[]) {
     this._filters.push((row) => values.includes(row[col]));
     return this;
@@ -579,6 +584,11 @@ class MockQueryBuilder {
         }
         Object.assign(row, payload, { updated_at: now });
         if (Object.keys(changes).length) audit(this._table, "update", row, changes);
+      }
+      // Con .select(): las filas que cambiaron (ninguna, si no coincidió nada)
+      if (this._selectCols !== null) {
+        const rows = targets.map((row) => ({ ...row }));
+        return { data: this._single ? rows[0] ?? null : rows, error: null };
       }
       return { data: null, error: null };
     }
