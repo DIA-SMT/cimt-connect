@@ -503,7 +503,7 @@ function WorkshopDialog({ workshop, enrolled, onClose, onSaved, onAttendance }: 
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ws-cap">Cupo (opcional)</Label>
-            <Input id="ws-cap" type="number" min={1} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
+            <Input id="ws-cap" type="number" digits={3} min={1} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
           </div>
         </div>
         <div className="space-y-1.5">

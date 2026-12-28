@@ -2,6 +2,7 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { DigitRule } from "@/lib/digitFields";
 import { X, type LucideIcon } from "lucide-react";
 
 export const selectClass =
@@ -42,16 +43,17 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
   );
 }
 
-export function TextField({ label, value, onChange, type = "text", placeholder, inputMode }: {
+export function TextField({ label, value, onChange, type = "text", placeholder, digits, hint }: {
   label: string; value: string; onChange: (v: string) => void; type?: string;
-  placeholder?: string; inputMode?: "numeric" | "tel";
+  placeholder?: string; digits?: DigitRule; hint?: string;
 }) {
   const id = `f-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} type={type} value={value} placeholder={placeholder} inputMode={inputMode}
-        onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} type={type} value={value} placeholder={placeholder} digits={digits}
+        aria-describedby={hint ? `${id}-hint` : undefined} onChange={(e) => onChange(e.target.value)} />
+      {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

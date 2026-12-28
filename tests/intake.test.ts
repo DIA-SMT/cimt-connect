@@ -72,7 +72,7 @@ describe("turno para un menor: adulto responsable y consentimiento", () => {
     expect(errorOf({ ...minor, guardian_dni: "50222333" })).toContain("distinto");
   });
   test("faltan datos del adulto responsable", () => {
-    expect(errorOf({ ...minor, guardian_dni: "12" })).toBe("DNI del adulto responsable inválido");
+    expect(errorOf({ ...minor, guardian_dni: "12" })).toBe("DNI del adulto responsable inválido: tiene que tener 7 u 8 números");
     expect(errorOf({ ...minor, guardian_relationship: "" })).toContain("vínculo");
     expect(errorOf({ ...minor, guardian_first_name: "" })).toContain("adulto responsable");
   });

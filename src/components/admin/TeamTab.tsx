@@ -338,7 +338,7 @@ function ProfessionalDialog({ professional, onClose, onSaved }: {
             </div>
             <TextField label="Matrícula (MP)" value={form.license} onChange={(v) => set("license", v)} placeholder="Ej: 2226" />
             <TextField label="Días de atención" value={form.days} onChange={(v) => set("days", v)} placeholder="Ej: Lunes a viernes" />
-            <TextField label="Duración de la sesión (min)" type="number" value={form.session_minutes}
+            <TextField label="Duración de la sesión (min)" type="number" digits={3} value={form.session_minutes}
               onChange={(v) => set("session_minutes", v)} placeholder="30" />
           </div>
           <TextAreaField label="Descripción para el sitio" value={form.description} onChange={(v) => set("description", v)}

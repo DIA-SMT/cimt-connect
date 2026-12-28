@@ -1164,10 +1164,10 @@ function GoalEditor({ data, initial, busy, send, reload, onClose }: {
           {f.kind === "practica" && (
             <div className="flex flex-wrap items-center gap-2 pl-6 text-sm">
               <Label htmlFor={diasId} className="font-normal">practicar</Label>
-              <Input id={diasId} type="number" inputMode="numeric" min={1} max={maxDias} value={f.dias}
+              <Input id={diasId} type="number" digits={3} min={1} max={maxDias} value={f.dias}
                 className="h-8 w-16 bg-background" onChange={(e) => set({ dias: e.target.value })} />
               <Label htmlFor={semanasId} className="font-normal">días en</Label>
-              <Input id={semanasId} type="number" inputMode="numeric" min={1} max={L.goal_weeks_max} value={f.semanas}
+              <Input id={semanasId} type="number" digits={2} min={1} max={L.goal_weeks_max} value={f.semanas}
                 className="h-8 w-16 bg-background" onChange={(e) => set({ semanas: e.target.value })} />
               <span>semanas</span>
             </div>

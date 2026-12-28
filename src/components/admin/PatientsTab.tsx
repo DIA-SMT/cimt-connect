@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AUTONOMY_COLOR, AUTONOMY_LABEL } from "@/lib/contact";
+import { type DigitRule, PHONE_HELP, dniProblem, phoneProblem } from "@/lib/digitFields";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -262,9 +263,11 @@ function NewPatientDialog({ open, onClose, onCreated }: {
       locality: get("locality") || null,
     };
     if (payload.first_name.length < 2 || payload.last_name.length < 2) { toast.error("Nombre y apellido son obligatorios"); return; }
-    if (!/^\d{6,10}$/.test(payload.dni)) { toast.error("DNI inválido"); return; }
+    const dni = dniProblem(payload.dni);
+    if (dni) { toast.error(dni); return; }
     if (!Number.isInteger(payload.age) || payload.age < 1 || payload.age > 120) { toast.error("Edad inválida"); return; }
-    if (payload.phone.length < 6) { toast.error("Teléfono inválido"); return; }
+    const phone = phoneProblem(payload.phone);
+    if (phone) { toast.error(phone); return; }
 
     setSaving(true);
     const { data, error } = await supabase.from("patients").insert(payload).select().single();
@@ -287,9 +290,9 @@ function NewPatientDialog({ open, onClose, onCreated }: {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field name="first_name" label="Nombre" />
             <Field name="last_name" label="Apellido" />
-            <Field name="dni" label="DNI" inputMode="numeric" />
-            <Field name="age" label="Edad" type="number" />
-            <Field name="phone" label="Teléfono" inputMode="tel" />
+            <Field name="dni" label="DNI" digits="dni" />
+            <Field name="age" label="Edad" type="number" digits={3} />
+            <Field name="phone" label="Teléfono" digits="phone" hint={PHONE_HELP} />
             <div className="space-y-1.5">
               <Label htmlFor="np_locality">Localidad</Label>
               <Input id="np_locality" name="locality" list="np-locality-options" maxLength={80} />
@@ -323,13 +326,15 @@ function NewPatientDialog({ open, onClose, onCreated }: {
   );
 }
 
-function Field({ name, label, type = "text", inputMode }: {
-  name: string; label: string; type?: string; inputMode?: "numeric" | "tel";
+function Field({ name, label, type = "text", digits, hint }: {
+  name: string; label: string; type?: string; digits?: DigitRule; hint?: string;
 }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={`np_${name}`}>{label}</Label>
-      <Input id={`np_${name}`} name={name} type={type} inputMode={inputMode} required />
+      <Input id={`np_${name}`} name={name} type={type} digits={digits} required
+        aria-describedby={hint ? `np_${name}-hint` : undefined} />
+      {hint && <p id={`np_${name}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

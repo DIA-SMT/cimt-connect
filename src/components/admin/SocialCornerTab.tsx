@@ -160,7 +160,7 @@ function ItemDialog({ item, onClose, onSaved }: { item: CornerItem | null; onClo
                 {(Object.keys(CORNER_CATEGORY_LABEL) as CornerCategory[]).map((c) => <option key={c} value={c}>{CORNER_CATEGORY_LABEL[c]}</option>)}
               </select>
             </div>
-            <TextField label="Orden (menor = primero)" type="number" value={form.sort_order} onChange={(v) => set("sort_order", v)} />
+            <TextField label="Orden (menor = primero)" type="number" digits={4} value={form.sort_order} onChange={(v) => set("sort_order", v)} />
             <TextField label="Título" value={form.title} onChange={(v) => set("title", v)} placeholder="Ej: El discurso del rey" />
             <TextField label="Subtítulo" value={form.subtitle} onChange={(v) => set("subtitle", v)} placeholder="Ej: Película, 2010 · Actriz" />
           </div>

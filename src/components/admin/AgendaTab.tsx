@@ -689,7 +689,7 @@ export function NewAppointmentDialog({ professionals, initial, fixedPatient, tit
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="na-dur">Duración (min)</Label>
-            <Input id="na-dur" type="number" min={10} max={180} step={5} value={form.duration}
+            <Input id="na-dur" type="number" digits={3} min={10} max={180} step={5} value={form.duration}
               onChange={(e) => setForm({ ...form, duration: e.target.value })} />
           </div>
           <div className="space-y-1.5">

@@ -1543,7 +1543,7 @@ function ExerciseCard({
           <div className="flex flex-wrap items-end gap-4">
             <div className="space-y-1.5">
               <Label htmlFor={ids.min}>Minutos</Label>
-              <Input id={ids.min} type="number" inputMode="numeric" min={L.minutes_min} max={L.minutes_max} value={ex.minutes} className="h-10 w-24"
+              <Input id={ids.min} type="number" digits={2} min={L.minutes_min} max={L.minutes_max} value={ex.minutes} className="h-10 w-24"
                 onChange={(e) => onChange({ minutes: e.target.value.replace(/\D/g, "").slice(0, 2) })} />
             </div>
             <label className="flex items-center gap-2 pb-2 text-sm">

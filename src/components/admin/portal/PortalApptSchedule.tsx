@@ -541,7 +541,7 @@ export function PortalApptSchedule({ request: r, allowed, onLink, onCheck, onLin
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={ids.dur}>Duración (min)</Label>
-            <Input id={ids.dur} type="number" inputMode="numeric" min={SCHEDULE_MIN_MINUTES} max={SCHEDULE_MAX_MINUTES} step={5}
+            <Input id={ids.dur} type="number" digits={3} min={SCHEDULE_MIN_MINUTES} max={SCHEDULE_MAX_MINUTES} step={5}
               value={duration} onChange={(e) => { setDuration(e.target.value); setError(null); }} />
           </div>
           <div className="space-y-1.5">

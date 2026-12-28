@@ -14,6 +14,7 @@ import { CENTER, HOME_PROVINCE, LOCALITY_OPTIONS, PROVINCES } from "@/lib/center
 import {
   ADULT_AGE, CONSENT_POINTS, CONSENT_TITLE, GUARDIAN_RELATIONSHIP_LABEL, parseIntake, type IntakeFor,
 } from "@/lib/intake";
+import { type DigitRule, PHONE_HELP } from "@/lib/digitFields";
 import { RequirementsList } from "@/components/Requirements";
 
 // Solicitud de ingreso (fase 2). Según el relevamiento, el paciente no elige
@@ -158,7 +159,7 @@ function TurnosPage() {
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Nombre" name="guardian_first_name" required maxLength={40} autoComplete="given-name" dictate="text" />
                         <Field label="Apellido" name="guardian_last_name" required maxLength={39} autoComplete="family-name" dictate="text" />
-                        <Field label="DNI" name="guardian_dni" required inputMode="numeric" maxLength={10} dictate="numeric" />
+                        <Field label="DNI" name="guardian_dni" required digits="dni" dictate="numeric" />
                         <div className="space-y-1.5">
                           <Label htmlFor="guardian_relationship">Vínculo<span className="text-destructive"> *</span></Label>
                           <select id="guardian_relationship" name="guardian_relationship" required defaultValue="" className={selectClass}>
@@ -166,7 +167,7 @@ function TurnosPage() {
                             {Object.entries(GUARDIAN_RELATIONSHIP_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                           </select>
                         </div>
-                        <Field label="Teléfono" name="phone" required inputMode="tel" autoComplete="tel" dictate="numeric" />
+                        <Field label="Teléfono" name="phone" required digits="phone" hint={PHONE_HELP} autoComplete="tel" dictate="numeric" />
                         <PhoneKindField />
                         <div className="sm:col-span-2">
                           <Field label="Email (opcional)" name="email" type="email" autoComplete="email" />
@@ -179,8 +180,8 @@ function TurnosPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Nombre" name="first_name" required maxLength={60} autoComplete={minor ? "off" : "given-name"} dictate="text" />
                     <Field label="Apellido" name="last_name" required maxLength={60} autoComplete={minor ? "off" : "family-name"} dictate="text" />
-                    <Field label="DNI" name="dni" required inputMode="numeric" maxLength={10} dictate="numeric" />
-                    <Field label="Edad" name="age" required type="number"
+                    <Field label="DNI" name="dni" required digits="dni" dictate="numeric" />
+                    <Field label="Edad" name="age" required type="number" digits={3}
                       min={minor ? CENTER.minAge : ADULT_AGE} max={minor ? ADULT_AGE - 1 : 120} />
                     {minor && (
                       <div className="space-y-1.5">
@@ -194,7 +195,7 @@ function TurnosPage() {
                     )}
                     {!minor && (
                       <>
-                        <Field label="Teléfono" name="phone" required inputMode="tel" autoComplete="tel" dictate="numeric" />
+                        <Field label="Teléfono" name="phone" required digits="phone" hint={PHONE_HELP} autoComplete="tel" dictate="numeric" />
                         <PhoneKindField />
                         <div className="sm:col-span-2">
                           <Field label="Email (opcional)" name="email" type="email" autoComplete="email" />
@@ -350,9 +351,9 @@ function Step({ n, icon: Icon, title, text }: { n: number; icon: typeof Users; t
 // Lugar para el botón de micrófono dentro del campo (solo si el navegador puede dictar)
 const dictPad = "pr-10";
 
-function Field({ label, name, required, type = "text", dictate, ...rest }: {
+function Field({ label, name, required, type = "text", dictate, hint, ...rest }: {
   label: string; name: string; required?: boolean; type?: string;
-  inputMode?: "numeric" | "tel"; min?: number; max?: number; maxLength?: number; placeholder?: string; autoComplete?: string;
+  digits?: DigitRule; hint?: string; min?: number; max?: number; maxLength?: number; placeholder?: string; autoComplete?: string;
   /** Botón para dictar con la voz; "numeric" deja solo los números (DNI, teléfono) */
   dictate?: "text" | "numeric";
 }) {
@@ -360,9 +361,11 @@ function Field({ label, name, required, type = "text", dictate, ...rest }: {
     <div className="space-y-1.5">
       <Label htmlFor={name}>{label}{required && <span className="text-destructive"> *</span>}</Label>
       <div className="relative">
-        <Input id={name} name={name} type={type} required={required} className={dictate ? dictPad : undefined} {...rest} />
+        <Input id={name} name={name} type={type} required={required} className={dictate ? dictPad : undefined}
+          aria-describedby={hint ? `${name}-hint` : undefined} {...rest} />
         {dictate && <DictationButton targetId={name} label={label} numeric={dictate === "numeric"} />}
       </div>
+      {hint && <p id={`${name}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

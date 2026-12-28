@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PHONE_HELP, changedProblem, dniProblem, phoneProblem } from "@/lib/digitFields";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -181,7 +182,7 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
 
   async function save() {
     if (!draft) return;
-    const error = validate(draft);
+    const error = validate(draft, patient);
     if (error) { toast.error(error); return; }
 
     setSaving(true);
@@ -305,16 +306,16 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
                 <div className="grid gap-4 sm:grid-cols-2">
                   <TextField label="Nombre" value={draft.first_name} onChange={(v) => set("first_name", v)} />
                   <TextField label="Apellido" value={draft.last_name} onChange={(v) => set("last_name", v)} />
-                  <TextField label="DNI" value={draft.dni} onChange={(v) => set("dni", v)} inputMode="numeric" />
+                  <TextField label="DNI" value={draft.dni} onChange={(v) => set("dni", v)} digits="dni" />
                   <TextField label="Fecha de nacimiento" type="date" value={draft.birth_date ?? ""}
                     onChange={(v) => set("birth_date", v || null)} />
                   <div className="space-y-1.5">
                     <Label htmlFor="f-edad">Edad</Label>
-                    <Input id="f-edad" type="number" value={String(draft.age)} disabled={!!draft.birth_date}
+                    <Input id="f-edad" type="number" digits={3} value={String(draft.age)} disabled={!!draft.birth_date}
                       title={draft.birth_date ? "Se calcula con la fecha de nacimiento" : undefined}
                       onChange={(e) => set("age", Number(e.target.value))} />
                   </div>
-                  <TextField label="Teléfono" value={draft.phone} onChange={(v) => set("phone", v)} inputMode="tel" />
+                  <TextField label="Teléfono" value={draft.phone} onChange={(v) => set("phone", v)} digits="phone" hint={PHONE_HELP} />
                   <div className="space-y-1.5">
                     <Label htmlFor="phone_kind">Tipo de teléfono</Label>
                     <select id="phone_kind" value={draft.phone_kind ?? ""} className={selectClass}
@@ -1024,16 +1025,16 @@ function emptyToNull(v: unknown) {
   return t === "" ? null : t;
 }
 
-function validate(p: PatientRecord): string | null {
+function validate(p: PatientRecord, saved: PatientRecord | null): string | null {
   if (p.first_name.trim().length < 2 || p.last_name.trim().length < 2) return "Nombre y apellido son obligatorios";
-  if (!/^\d{6,10}$/.test(p.dni.replace(/\D/g, ""))) return "DNI inválido";
+  const dni = changedProblem(dniProblem, p.dni, saved?.dni);
+  if (dni) return dni;
   if (p.birth_date && p.birth_date > todayKey()) return "La fecha de nacimiento no puede ser futura";
   if (!Number.isInteger(p.age) || p.age < 1 || p.age > 120) return "Edad inválida";
   if (p.discharge_date && p.discharge_date > todayKey()) return "La fecha de alta no puede ser futura";
   if (!p.admission_date) return "Indicá la fecha de ingreso";
   if (p.admission_date > todayKey()) return "La fecha de ingreso no puede ser futura";
-  if (p.phone.trim().length < 6) return "Teléfono inválido";
-  return null;
+  return changedProblem(phoneProblem, p.phone, saved?.phone);
 }
 
 function sortByDateDesc<T extends { created_at: string }>(items: T[], key: keyof T): T[] {

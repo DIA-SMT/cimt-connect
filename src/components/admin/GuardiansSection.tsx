@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PHONE_HELP, changedProblem, dniProblem, phoneProblem } from "@/lib/digitFields";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Phone, Plus, Star, UsersRound } from "lucide-react";
@@ -110,7 +111,10 @@ function GuardianDialog({ patientId, guardian, isFirst, onClose, onSaved }: {
   async function save() {
     if (form.full_name.trim().length < 3) { toast.error("Indicá el nombre y apellido"); return; }
     const dni = form.dni.replace(/\D/g, ""); // se aceptan puntos y espacios
-    if (dni && !/^\d{6,10}$/.test(dni)) { toast.error("DNI inválido"); return; }
+    // Los dos son opcionales: se revisan si están cargados y cambiaron
+    const problem = (dni && changedProblem(dniProblem, form.dni, guardian?.dni))
+      || (form.phone.trim() && changedProblem(phoneProblem, form.phone, guardian?.phone));
+    if (problem) { toast.error(problem); return; }
     setSaving(true);
     const payload = {
       full_name: form.full_name.trim(),
@@ -165,8 +169,8 @@ function GuardianDialog({ patientId, guardian, isFirst, onClose, onSaved }: {
             <Input id="g-rel" list="g-rel-options" value={form.relationship} onChange={(e) => set("relationship", e.target.value)} />
             <datalist id="g-rel-options">{GUARDIAN_RELATIONSHIPS.map((r) => <option key={r} value={r} />)}</datalist>
           </div>
-          <TextField label="DNI" value={form.dni} onChange={(v) => set("dni", v)} inputMode="numeric" />
-          <TextField label="Teléfono" value={form.phone} onChange={(v) => set("phone", v)} inputMode="tel" />
+          <TextField label="DNI" value={form.dni} onChange={(v) => set("dni", v)} digits="dni" />
+          <TextField label="Teléfono" value={form.phone} onChange={(v) => set("phone", v)} digits="phone" hint={PHONE_HELP} />
           <div className="space-y-1.5">
             <Label htmlFor="g-phone-kind">Tipo de teléfono</Label>
             <select id="g-phone-kind" value={form.phone_kind ?? ""} className={selectClass}

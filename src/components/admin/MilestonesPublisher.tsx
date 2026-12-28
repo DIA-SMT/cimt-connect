@@ -191,7 +191,7 @@ function NumField({ label, value, onChange, hint }: { label: string; value: numb
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} type="number" min={0} inputMode="numeric" value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} type="number" min={0} digits={6} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

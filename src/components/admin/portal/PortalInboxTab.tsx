@@ -844,7 +844,7 @@ function HcDialog({ request: r, now, digital, onClose, onSaved, onNotesSaved, on
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="hc-to-dni">DNI de quien la retiró</Label>
-                    <Input id="hc-to-dni" value={toDni} inputMode="numeric" maxLength={12} autoComplete="off"
+                    <Input id="hc-to-dni" value={toDni} digits="dni" autoComplete="off"
                       onChange={(e) => setToDni(e.target.value)} />
                   </div>
                 </div>

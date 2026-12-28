@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { CENTER, HOME_PROVINCE, PROVINCES } from "@/lib/center";
+import { dniProblem, limitDigits, phoneProblem } from "@/lib/digitFields";
 import { PHONE_KINDS, type PhoneKind } from "@/lib/contact";
 
 export const ADULT_AGE = 18;
@@ -37,7 +38,9 @@ export const CONSENT_POINTS = [
   "La opinión de la persona menor de edad se va a tener en cuenta según su edad y su madurez.",
 ] as const;
 
-const DNI_RE = /^\d{6,10}$/;
+const DNI_RE = /^\d{6,10}$/; // lo que acepta la base (el formulario pide 7 u 8)
+const dniField = (message: string) => z.string().trim().refine((v) => !dniProblem(v), message)
+  .transform((v) => v.replace(/\D/g, ""));
 
 // Calle y número (o "s/n"): el centro lo necesita para la ficha y para ubicar a la familia
 export function addressHasNumber(v: string): boolean {
@@ -47,8 +50,11 @@ export function addressHasNumber(v: string): boolean {
 const base = {
   first_name: z.string().trim().min(2, "Nombre requerido").max(60),
   last_name: z.string().trim().min(2, "Apellido requerido").max(60),
-  dni: z.string().trim().regex(DNI_RE, "DNI inválido"),
-  phone: z.string().trim().min(6, "Teléfono requerido").max(25),
+  dni: dniField("DNI inválido: tiene que tener 7 u 8 números"),
+  phone: z.string().superRefine((v, ctx) => {
+    const problem = phoneProblem(v);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  }).transform((v) => limitDigits(v, "phone")),
   // Para saber si se le puede escribir por WhatsApp o hay que llamar (script 31)
   phone_kind: z.enum(PHONE_KINDS as [PhoneKind, ...PhoneKind[]], { errorMap: () => ({ message: "Indicá qué tipo de teléfono es" }) }),
   email: z.string().trim().email("Email inválido").max(120).optional().or(z.literal("")),
@@ -78,7 +84,7 @@ const minorSchema = z.object({
   patient_type: z.enum(["niño", "adolescente"], { errorMap: () => ({ message: "Indicá si es niño/a o adolescente" }) }),
   guardian_first_name: z.string().trim().min(2, "Nombre del adulto responsable requerido").max(40),
   guardian_last_name: z.string().trim().min(2, "Apellido del adulto responsable requerido").max(39),
-  guardian_dni: z.string().trim().regex(DNI_RE, "DNI del adulto responsable inválido"),
+  guardian_dni: dniField("DNI del adulto responsable inválido: tiene que tener 7 u 8 números"),
   guardian_relationship: z.enum(RELATIONSHIPS, { errorMap: () => ({ message: "Indicá el vínculo con la persona que se va a atender" }) }),
   consent: z.literal("on", { errorMap: () => ({ message: "Para pedir el turno tenés que aceptar el consentimiento informado" }) }),
 }).refine((d) => d.guardian_dni !== d.dni, {
