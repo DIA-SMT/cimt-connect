@@ -14,6 +14,7 @@ import {
   ageOn, dniWithDots, portalStaffApi,
 } from "@/lib/portalStaff";
 import { InviteResultView } from "./InviteResultView";
+import { RecoveryButton } from "./PortalRecovery";
 
 // Acceso al Portal de familias desde la ficha: estado del acceso de cada
 // adulto responsable y el botón "Invitar al portal". Se muestra en la fila de
@@ -87,6 +88,7 @@ export function PortalGuardianAccess({ guardian, patientId }: { guardian: Guardi
           <UserRound className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {label}
         </Button>
       )}
+      {status?.state === "activo" && status.account_id && <RecoveryButton accountId={status.account_id} />}
       {open && (
         <InvitePortalDialog guardian={guardian} patientId={patientId} hasPending={status?.state === "invitado"}
           onClose={() => { setOpen(false); setVersion((v) => v + 1); }} />

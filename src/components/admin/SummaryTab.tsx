@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, BellRing, CalendarCheck, CalendarClock, CheckCircle2, ChevronDown, ClipboardList, FileText, HeartPulse,
-  History, Inbox, Loader2, MailOpen, Users,
+  History, Inbox, KeyRound, Loader2, MailOpen, Users,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -41,12 +41,13 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const hoursSince = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 3_600_000);
 const waitText = (h: number) => (h < 1 ? "hace menos de una hora" : h < 48 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} días`);
 
-export function SummaryTab({ staff, professionals, portalCounts, onOpenTab, onOpenNotices, refreshKey = 0 }: {
+export function SummaryTab({ staff, professionals, portalCounts, onOpenTab, onOpenNotices, onOpenRecoveries, refreshKey = 0 }: {
   staff: Staff;
   professionals: ProfessionalOption[];
-  portalCounts: { hc: number; notices: number; turnos: number };
+  portalCounts: { hc: number; notices: number; turnos: number; recoveries: number };
   onOpenTab: (tab: Tab) => void;
   onOpenNotices: () => void;
+  onOpenRecoveries: () => void;
   /** Cambia cuando llega una solicitud nueva: recargar */
   refreshKey?: number;
 }) {
@@ -159,6 +160,10 @@ export function SummaryTab({ staff, professionals, portalCounts, onOpenTab, onOp
   if (portalCounts.turnos > 0) pending.push({
     icon: CalendarCheck, tone: "azul", action: "Ir al Portal", go: () => onOpenTab("portal"),
     text: `${plural(portalCounts.turnos, "Una familia pidió un turno", `${portalCounts.turnos} familias pidieron turno`)} desde el portal.`,
+  });
+  if (portalCounts.recoveries > 0) pending.push({
+    icon: KeyRound, tone: "ambar", action: "Dar código", go: onOpenRecoveries,
+    text: `${plural(portalCounts.recoveries, "Una familia olvidó su contraseña", `${portalCounts.recoveries} familias olvidaron su contraseña`)} del portal y espera${portalCounts.recoveries === 1 ? "" : "n"} un código nuevo.`,
   });
   if (portalCounts.hc > 0) pending.push({
     icon: MailOpen, tone: "ambar", action: "Ir al Portal", go: () => onOpenTab("portal"),

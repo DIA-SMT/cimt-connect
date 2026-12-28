@@ -290,8 +290,9 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const closeProfile = useCallback(() => setEditingProfile(false), []);
-  const [portalView, setPortalView] = useState<"hc" | "notices" | undefined>(undefined);
+  const [portalView, setPortalView] = useState<"hc" | "notices" | "recovery" | undefined>(undefined);
   const openNotices = useCallback(() => { setPortalView("notices"); setActiveTab("portal"); }, []);
+  const openRecoveries = useCallback(() => { setPortalView("recovery"); setActiveTab("portal"); }, []);
   const [portalCounts, setPortalCounts] = usePortalInboxCount(openNotices);
 
   // Avisos de familias sin resolver: también en el título de la pestaña del navegador
@@ -410,7 +411,7 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
             icon={<Inbox className="h-4 w-4" />} label="Solicitudes" badge={newRequests} />
           {portalStaffApi.enabled && (
             <TabButton active={activeTab === "portal"} onClick={() => setActiveTab("portal")}
-              icon={<MailOpen className="h-4 w-4" />} label="Portal" badge={portalCounts.hc + portalCounts.notices + portalCounts.turnos + portalCounts.practice}
+              icon={<MailOpen className="h-4 w-4" />} label="Portal" badge={portalCounts.hc + portalCounts.notices + portalCounts.turnos + portalCounts.recoveries + portalCounts.practice}
               urgent={portalCounts.notices > 0 || portalCounts.practiceUrgent} />
           )}
           <TabButton active={activeTab === "pacientes"} onClick={() => setActiveTab("pacientes")}
@@ -434,8 +435,8 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
 
         {activeTab === "resumen" ? (
           <SummaryTab staff={staff} professionals={professionals} refreshKey={requestsVersion}
-            portalCounts={{ hc: portalCounts.hc, notices: portalCounts.notices, turnos: portalCounts.turnos }}
-            onOpenTab={(t) => setActiveTab(t)} onOpenNotices={openNotices} />
+            portalCounts={{ hc: portalCounts.hc, notices: portalCounts.notices, turnos: portalCounts.turnos, recoveries: portalCounts.recoveries }}
+            onOpenTab={(t) => setActiveTab(t)} onOpenNotices={openNotices} onOpenRecoveries={openRecoveries} />
         ) : activeTab === "agenda" ? (
           <AgendaTab professionals={professionals} staff={staff} onOpenPatient={setOpenPatientId} onHoursChanged={loadProfessionals}
             onOpenNotices={portalStaffApi.enabled ? openNotices : undefined} />

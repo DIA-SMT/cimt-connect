@@ -4,6 +4,7 @@ import { staffOpen, staffRegister, staffRemove, staffSend, staffUploadUrl } from
 import { PortalError, handle, setup } from "../../lib/portal";
 import { features, requireStaffRole } from "../../lib/portalClinical";
 import { staffPracticeCounts, staffPracticeInbox } from "../../lib/practice";
+import { staffRecoveryList, staffRecoveryPendingCount } from "../../lib/recovery";
 import { staffHcList, staffHcNotes, staffHcPendingCount, staffHcUpdate, staffNotices, staffResolveNotice } from "../../lib/requests";
 import { assertRowPatient, onlyVisible } from "../../lib/staffScope";
 
@@ -24,10 +25,12 @@ async function soft<T>(p: Promise<T>): Promise<T | null> {
 // de la copia digital, solo profesionales y Dirección (Administración ve los
 // estados).
 //
-//   { action: "list" }  → { hc, notices, turnos, practice? } (de paso borra subidas sueltas de pedidos recién cerrados)
-//   { action: "count" } → { hc_pending, notices_pending, turnos_pending,
+//   { action: "list" }  → { hc, notices, turnos, recoveries, practice? } (de paso borra subidas sueltas de pedidos recién cerrados)
+//   { action: "count" } → { hc_pending, notices_pending, turnos_pending, recoveries_pending,
 //                           practice_pending?, practice_risk?, practice_urgent? }
 //                         (para el número de la pestaña)
+// recoveries: familias que olvidaron la contraseña (se resuelven en
+// api/portal-staff/access, recovery_*); recoveries_pending, las que esperan un código.
 // practice (etapa "practice"; apagada: no viene): chip "Prácticas", solo
 // para profesionales y Dirección; Administración recibe { allowed: false,
 // items: [] }. Las tres cuentas salen de las mismas filas que la bandeja le
@@ -87,8 +90,8 @@ export default defineEventHandler((event) => handle(event, async () => {
 
   switch (body?.action) {
     case "list": {
-      const [hc, notices, turnos, practice] = await Promise.all([
-        staffHcList(ctx), staffNotices(ctx, true), staffApptList(ctx),
+      const [hc, notices, turnos, recoveries, practice] = await Promise.all([
+        staffHcList(ctx), staffNotices(ctx, true), staffApptList(ctx), staffRecoveryList(ctx, staff),
         withPractice ? soft(staffPracticeInbox(ctx, staff)) : Promise.resolve(null),
       ]);
       if (scoped) {
@@ -96,15 +99,15 @@ export default defineEventHandler((event) => handle(event, async () => {
           onlyVisible(ctx, staff, hc), onlyVisible(ctx, staff, notices), onlyVisible(ctx, staff, turnos),
           practice ? onlyVisible(ctx, staff, practice.items) : Promise.resolve([]),
         ]);
-        return { hc: h, notices: n, turnos: t, ...(practice ? { practice: { ...practice, items: p } } : {}) };
+        return { hc: h, notices: n, turnos: t, recoveries, ...(practice ? { practice: { ...practice, items: p } } : {}) };
       }
-      return { hc, notices, turnos, ...(practice ? { practice } : {}) };
+      return { hc, notices, turnos, recoveries, ...(practice ? { practice } : {}) };
     }
     case "count": {
       if (scoped) {
         // Los números salen de lo mismo que la bandeja le muestra
-        const [hc, notices, turnos, practice] = await Promise.all([
-          staffHcList(ctx), staffNotices(ctx), staffApptList(ctx),
+        const [hc, notices, turnos, recoveries, practice] = await Promise.all([
+          staffHcList(ctx), staffNotices(ctx), staffApptList(ctx), staffRecoveryList(ctx, staff),
           withPractice ? soft(staffPracticeInbox(ctx, staff)) : Promise.resolve(null),
         ]);
         const [h, n, t, p] = await Promise.all([
@@ -117,17 +120,19 @@ export default defineEventHandler((event) => handle(event, async () => {
           hc_pending: h.filter((r) => r.status === "pendiente").length,
           notices_pending: n.filter((r) => r.resolution === null).length,
           turnos_pending: t.filter((r) => r.status === "pendiente").length,
+          recoveries_pending: recoveries.filter((r) => !r.code_sent).length,
           ...(practice ? { practice_pending: p.filter((i) => i.mine).length, practice_risk: 0, practice_urgent: risky.size } : {}),
         };
       }
-      const [hcPending, notices, turnosPending, practice] = await Promise.all([
-        staffHcPendingCount(ctx), staffNotices(ctx), staffApptPendingCount(ctx),
+      const [hcPending, notices, turnosPending, recoveriesPending, practice] = await Promise.all([
+        staffHcPendingCount(ctx), staffNotices(ctx), staffApptPendingCount(ctx), staffRecoveryPendingCount(ctx),
         withPractice && staff.clinical ? soft(staffPracticeCounts(ctx, staff)) : Promise.resolve(null),
       ]);
       return {
         hc_pending: hcPending,
         notices_pending: notices.filter((n) => n.resolution === null).length,
         turnos_pending: turnosPending,
+        recoveries_pending: recoveriesPending,
         ...(practice ?? {}),
       };
     }

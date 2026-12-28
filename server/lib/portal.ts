@@ -237,7 +237,7 @@ export async function accountLinks(ctx: Ctx, account: Pick<Account, "id" | "dni"
       guardian: g, adolescent_consent_at: (l.adolescent_consent_at as string | null) ?? null,
       blocked: blocked.has(l.patient_id as string),
     }, today);
-    return { id: l.id as string, patient_id: l.patient_id as string, kind: l.relationship_kind as string, self, patient: p, valid, hc_ok };
+    return { id: l.id as string, patient_id: l.patient_id as string, guardian_id: (l.guardian_id as string | null) ?? null, kind: l.relationship_kind as string, self, patient: p, valid, hc_ok };
   });
 }
 

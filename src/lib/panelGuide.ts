@@ -189,6 +189,11 @@ export const PANEL_GUIDES: Record<PanelTab, PanelStep[]> = {
       targets: [btn("Copias del historial")],
     },
     {
+      id: "contrasenas", title: "Contraseñas olvidadas",
+      text: "Si una familia olvidó su contraseña, tocá «Dar código nuevo». Se lo mandás por WhatsApp o se lo das en mano.",
+      targets: [btn("Contraseñas")],
+    },
+    {
       id: "invitar", title: "Invitar a una familia",
       text: "Desde la ficha del paciente, en «Adultos responsables», tocá «Invitar al portal».",
     },

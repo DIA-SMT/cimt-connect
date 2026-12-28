@@ -2,6 +2,7 @@ import { defineEventHandler, readBody } from "nitro/h3";
 import { isValidDni, normalizeDni, samePhone } from "../../../src/lib/portalRules";
 import { type GuardianKind, type InviteChild, type Invitation, INVITATION_MAX_FAILS, codeHash, validChildren } from "../../lib/invitations";
 import { type Ctx, PortalError, accountLinks, blockedPatients, formatCode, handle, newCode, requireStaff, setup } from "../../lib/portal";
+import { staffRecoveryDismiss, staffRecoveryGet, staffRecoveryIssue } from "../../lib/recovery";
 import { assertPatient } from "../../lib/staffScope";
 
 // POST /api/portal-staff/access — acciones del equipo sobre el portal.
@@ -14,6 +15,12 @@ import { assertPatient } from "../../lib/staffScope";
 //   { action: "invite", ... } → invita a un adulto responsable
 //   { action: "invite_self", patient_id, ... } → invita al propio paciente adulto
 //   Las invitaciones devuelven el código UNA sola vez.
+//
+// Contraseña olvidada (lib/recovery), por cuenta del portal:
+//   { action: "recovery_get", account_id } → StaffRecovery (quién es, qué ve y sus teléfonos)
+//   { action: "recovery_issue", account_id, channel: "whatsapp", phone } → código nuevo
+//   { action: "recovery_issue", account_id, channel: "impresa", dni_seen: true } → ídem, en mano
+//   { action: "recovery_dismiss", account_id } → descarta el pedido (y el código, si había)
 //
 // El servidor vuelve a validar contra la base todo lo que el panel ya chequeó.
 
@@ -33,13 +40,14 @@ type InviteBody = Common & {
 };
 type InviteSelfBody = Common & { action: "invite_self"; patient_id: string };
 type StatusBody = { action: "status"; patient_id: string; guardian_id?: string };
+type RecoveryBody = { action: "recovery_get" | "recovery_issue" | "recovery_dismiss" } & Record<string, unknown>;
 
 const isUuid = (s: unknown) => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 
 export default defineEventHandler((event) => handle(event, async () => {
   const ctx = setup();
   const staff = await requireStaff(ctx, event);
-  const body = (await readBody(event)) as InviteBody | InviteSelfBody | StatusBody | null;
+  const body = (await readBody(event)) as InviteBody | InviteSelfBody | StatusBody | RecoveryBody | null;
 
   // Un profesional solo invita o consulta a sus pacientes
   if (body?.action === "invite") {
@@ -49,6 +57,9 @@ export default defineEventHandler((event) => handle(event, async () => {
   }
 
   if (body?.action === "status") return status(ctx, body);
+  if (body?.action === "recovery_get") return staffRecoveryGet(ctx, staff, body);
+  if (body?.action === "recovery_issue") return staffRecoveryIssue(ctx, staff, body);
+  if (body?.action === "recovery_dismiss") return staffRecoveryDismiss(ctx, staff, body);
   if (body?.action !== "invite" && body?.action !== "invite_self") throw new PortalError(400, "Acción inválida");
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.identity_checked_on))) throw new PortalError(400, "Indicá cuándo se vio el DNI en persona.");
@@ -137,7 +148,8 @@ async function status(ctx: Ctx, body: StatusBody) {
     // Solo cuenta un vínculo que hoy vale (si no, se puede volver a invitar)
     const link = (await accountLinks(ctx, { id: acc.id as string, dni }))
       .find((l) => l.patient_id === body.patient_id && l.self === self && l.valid);
-    if (link) return { state: acc.active ? "activo" : "pausado" };
+    // account_id: para darle una contraseña nueva desde la ficha
+    if (link) return acc.active ? { state: "activo", account_id: acc.id } : { state: "pausado" };
   }
   const { data: invs } = await ctx.admin.from("portal_invitations")
     .select("children, expires_at, failed_attempts, created_at")

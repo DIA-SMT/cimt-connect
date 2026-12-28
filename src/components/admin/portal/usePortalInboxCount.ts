@@ -27,10 +27,11 @@ const STALE_DELAY_MS = 300; // varias acciones seguidas: un solo pedido
 // practice: practice_pending + practice_risk (practiceBadgeFromCount; la bandeja, practiceBadge)
 // practiceRisk: practice_risk (la bandeja, practiceRiskCount)
 // practiceUrgent: practice_urgent > 0 (la bandeja, practiceUrgentFromInbox: alguna fila de prácticas con riesgo)
-export type PortalCounts = { hc: number; notices: number; turnos: number; practice: number; practiceRisk: number; practiceUrgent: boolean };
+// recoveries: familias que olvidaron la contraseña y esperan un código
+export type PortalCounts = { hc: number; notices: number; turnos: number; recoveries: number; practice: number; practiceRisk: number; practiceUrgent: boolean };
 
 export function usePortalInboxCount(onOpenNotices?: () => void): [PortalCounts, Dispatch<SetStateAction<PortalCounts>>] {
-  const [counts, setCounts] = useState<PortalCounts>({ hc: 0, notices: 0, turnos: 0, practice: 0, practiceRisk: 0, practiceUrgent: false });
+  const [counts, setCounts] = useState<PortalCounts>({ hc: 0, notices: 0, turnos: 0, recoveries: 0, practice: 0, practiceRisk: 0, practiceUrgent: false });
   const lastNotices = useRef<number | null>(null);
   const openRef = useRef(onOpenNotices);
   openRef.current = onOpenNotices;
@@ -66,10 +67,10 @@ export function usePortalInboxCount(onOpenNotices?: () => void): [PortalCounts, 
         });
       }
       lastNotices.current = c.notices_pending;
-      // turnos_pending puede faltar si el servidor es anterior a los pedidos de
-      // turno; practice_pending, practice_risk y practice_urgent, sin la etapa
+      // turnos_pending y recoveries_pending pueden faltar si el servidor es
+      // anterior a esos pedidos; practice_pending, practice_risk y practice_urgent, sin la etapa
       // practice o para Administración
-      setCounts({ hc: c.hc_pending, notices: c.notices_pending, turnos: c.turnos_pending ?? 0, ...practiceCountsFromServer(c) });
+      setCounts({ hc: c.hc_pending, notices: c.notices_pending, turnos: c.turnos_pending ?? 0, recoveries: c.recoveries_pending ?? 0, ...practiceCountsFromServer(c) });
     }
 
     // Después de una acción de la práctica en la ficha

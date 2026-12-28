@@ -13,6 +13,7 @@ import {
 } from "@/lib/portalStaff";
 import { samePhone } from "@/lib/portalRules";
 import { InviteResultView } from "./InviteResultView";
+import { RecoveryButton } from "./PortalRecovery";
 
 // Acceso propio del paciente adulto (18 años o más) al Portal de familias:
 // ve sus turnos y avisa si va, con su propio DNI. Se muestra al principio de
@@ -95,6 +96,7 @@ export function PortalPatientAccess({ patientId, rev }: { patientId: string; rev
             <UserRound className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {label}
           </Button>
         )}
+        {status?.state === "activo" && status.account_id && <RecoveryButton accountId={status.account_id} />}
       </div>
       {open && (
         <InviteSelfDialog patientId={patientId} hasPending={status?.state === "invitado"}

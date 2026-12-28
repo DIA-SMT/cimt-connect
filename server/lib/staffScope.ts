@@ -61,6 +61,15 @@ export async function onlyVisible<T extends { patient_id: string }>(ctx: Ctx, st
   return visible === null ? rows : rows.filter((r) => visible.has(r.patient_id));
 }
 
+/**
+ * ¿Ve a todos estos pacientes? Para lo que alcanza a una cuenta entera del
+ * portal (que puede tener hermanos): sin ninguno, solo Dirección y Administración.
+ */
+export async function seesAllOf(ctx: Ctx, staff: StaffRef, ids: string[]): Promise<boolean> {
+  const visible = await visiblePatients(ctx, staff, ids);
+  return visible === null || (ids.length > 0 && ids.every((id) => visible.has(id)));
+}
+
 /** 403 si el paciente no es suyo. */
 export async function assertPatient(ctx: Ctx, staff: StaffRef, patientId: unknown): Promise<void> {
   if (typeof patientId !== "string") return; // el endpoint valida el formato y responde 400

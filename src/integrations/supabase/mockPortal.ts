@@ -161,14 +161,15 @@ import {
   type ApptDTO, type HcChannel, type HcDigitalBlock, type HcDocumentDTO, type HcEventKind, type HcRejectReason,
   type HcRequestDTO, type HcSendAcks, type HcStaffTarget, type NoticeAction, type NoticeResolution, type Outcome,
   type ReasonCode, type ResponseKind, type StaffHcDocument, type StaffHcRequest, type StaffInbox,
-  type StaffInboxCount, type StaffNotice,
+  type StaffInboxCount, type StaffNotice, type StaffRecovery,
+  RECOVERY_DAYS, liveRecoveryCode, recoveryOpen, samePhone,
   CONFIRM_WINDOW_DAYS, HC_CHANNELS, HC_DAILY_MAX, HC_DOC_MAX_FILES, HC_OPEN_STATUSES,
   HC_REJECT_REASONS, HC_TRANSITIONS, NOTICE_ACTIONS, PRIVACY_VERSION, REASON_CODES, REASON_TEXT_MAX,
   addDaysKey as addDays, ageOn, canRequestHc, centerDateOf, centerNow, computeApptDto, computeHcDto,
   hcVisible, isNoticeOnTime, isValidDni, linkValidity, normalizeCode, normalizeDni, passwordProblem,
 } from "@/lib/portalRules";
 import type {
-  AccessStatus, ClinicalAction, InfoAction, RelationshipKind, StaffInviteInput, StaffInviteResult, StaffInviteSelfInput,
+  AccessStatus, ClinicalAction, InfoAction, RecoveryChannel, RelationshipKind, StaffInviteInput, StaffInviteResult, StaffInviteSelfInput,
 } from "@/lib/portalStaff";
 import {
   type Approach, type CelebrationDTO, type ExerciseSource, type FeedbackDTO, type FeedbackItemDTO, type FeedbackWithdrawReason,
@@ -210,7 +211,8 @@ import { mockIsMyPatient, mockSupabase } from "./mockClient";
 type Account = {
   id: string; dni: string; first_name: string; last_name: string;
   password: string; active: boolean; privacy_version: string | null;
-  recovery_requested_at: string | null;
+  recovery_requested_at: string | null; last_login_at?: string | null;
+  phone?: string; // solo las cuentas de la demo (sus filas no están en el panel)
 };
 // birth_date, discharge_date y dni: de los chicos de la demo, o copia de la
 // ficha del panel al invitar (para la vigencia del vínculo, ver patientCard).
@@ -407,7 +409,7 @@ const SESSION_KEY = "cimt-portal-mock-session";
 // "Volvé a poner tu contraseña": va con la sesión de la pestaña (en la base,
 // portal_step_up por session_id)
 const STEP_UP_KEY = "cimt-portal-mock-step-up";
-const DB_VERSION = 15; // 14: el globo y la tortuga en la demo; 15: «Me grabo»
+const DB_VERSION = 16; // 14: el globo y la tortuga en la demo; 15: «Me grabo»; 16: Jorge olvidó la contraseña
 
 // Etapas de la información de salud prendidas (en el servidor:
 // PORTAL_CLINICAL_FEATURES). La demo muestra las etapas A, B, C, D y E1.
@@ -571,8 +573,9 @@ function seed(): Db {
     version: DB_VERSION,
     seeded_on: today,
     accounts: [
-      { id: "acc-laura", dni: "30111222", first_name: "Laura", last_name: "Gómez", password: "familia2026", active: true, privacy_version: PRIVACY_VERSION, recovery_requested_at: null },
-      { id: "acc-jorge", dni: "28999888", first_name: "Jorge", last_name: "Ruiz", password: "familia2026", active: true, privacy_version: PRIVACY_VERSION, recovery_requested_at: null },
+      { id: "acc-laura", dni: "30111222", first_name: "Laura", last_name: "Gómez", password: "familia2026", active: true, privacy_version: PRIVACY_VERSION, recovery_requested_at: null, phone: "381 555-2041" },
+      // Jorge tocó «¿Olvidaste tu contraseña?» hace 2 horas: el equipo le da un código
+      { id: "acc-jorge", dni: "28999888", first_name: "Jorge", last_name: "Ruiz", password: "familia2026", active: true, privacy_version: PRIVACY_VERSION, recovery_requested_at: iso(2 * H), phone: "381 555-7316" },
     ],
     // Teléfonos inventados: Laura 381 555-2041, Jorge 381 555-7316, Carla 381 555-4410
     children: [
@@ -1486,6 +1489,7 @@ export async function login(rawDni: string, password: string): Promise<ApiResult
     }
     if (!acc.active) return fail(403, "Tu acceso al portal está pausado. Llamanos al 381 258-4491.", { code: "PAUSED" });
     delete db.login_failures[dni];
+    acc.last_login_at = new Date().toISOString();
     save(db);
     setSession(acc.id);
     return ok({ first_name: acc.first_name });
@@ -3149,7 +3153,7 @@ export async function staffAccessStatus(rawDni: string | null, patientId: string
   if (isBlocked(db, dni, patientId, guardianId)) return { state: "bloqueo_judicial" };
   const account = db.accounts.find((a) => a.dni === dni);
   if (account && childIdsOf(db, account.id).includes(patientId) && isSelfLink(db, account.id, patientId) === self) {
-    return { state: account.active ? "activo" : "pausado" };
+    return account.active ? { state: "activo", account_id: account.id } : { state: "pausado" };
   }
   const inv = db.invitations
     .filter((i) => i.dni === dni && !i.used_at && !i.revoked_at && i.child_ids.includes(patientId)
@@ -3161,6 +3165,126 @@ export async function staffAccessStatus(rawDni: string | null, patientId: string
     return { state: "invitado", expires_at: inv.expires_at };
   }
   return { state: "ninguno", has_account: !!account };
+}
+
+// ── Contraseña olvidada (panel) ─────────────────────────────────────────────
+// Como server/lib/recovery.ts: por WhatsApp solo a un teléfono de su ficha, en
+// mano solo con el DNI visto, y un profesional solo si ve a todos los
+// pacientes de la cuenta.
+
+const RECOVERY_NOT_MINE = "Esta cuenta tiene pacientes que no están a tu cargo: el código lo da Administración.";
+
+const recoveryCodes = (db: Db, accountId: string) =>
+  db.invitations.filter((i) => i.purpose === "recuperacion" && i.account_id === accountId && !i.used_at && !i.revoked_at);
+
+const openRecovery = (acc: Account) =>
+  (recoveryOpen(acc.recovery_requested_at, acc.last_login_at ?? null) ? acc.recovery_requested_at : null);
+
+const liveRecovery = (db: Db, acc: Account) =>
+  liveRecoveryCode(recoveryCodes(db, acc.id), openRecovery(acc), INVITATION_MAX_FAILS);
+
+async function toRecovery(db: Db, acc: Account): Promise<StaffRecovery> {
+  const today = centerNow().date;
+  const phones: string[] = [];
+  const patients: StaffRecovery["patients"] = [];
+  let shared = false;
+  const add = (raw: unknown, others: unknown[]) => {
+    const phone = String(raw ?? "").trim();
+    if (!phone) return;
+    if (others.some((x) => samePhone(phone, text(x)))) shared = true;
+    else if (!phones.some((p) => samePhone(p, phone))) phones.push(phone);
+  };
+  add(acc.phone, []);
+  for (const l of db.links.filter((x) => x.account_id === acc.id)) {
+    if (!(await linkCheck(db, l, acc, today)).valid) continue;
+    const c = db.children.find((x) => x.id === l.child_id);
+    if (!c) continue;
+    const self = l.relationship_kind === "titular";
+    patients.push({ id: c.id, name: `${c.first_name} ${c.last_name}`, self });
+    const rows = (await fichaGuardians(db, [c.id])).get(c.id) ?? [];
+    if (self) {
+      const p = await panelPatient(c.id);
+      add(p?.phone, [p?.guardian_phone, ...rows.filter((g) => normalizeDni(String(g.dni ?? "")) !== acc.dni).map((g) => g.phone)]);
+    } else {
+      const blocked = rows.filter((g) => guardianRowBlocked(db, g)).map((g) => g.phone);
+      add(rows.find((g) => String(g.id) === l.guardian_id)?.phone, blocked);
+    }
+  }
+  const code = liveRecovery(db, acc);
+  return {
+    account_id: acc.id, name: `${acc.first_name} ${acc.last_name}`.trim(), first_name: acc.first_name, dni: acc.dni,
+    requested_at: openRecovery(acc),
+    code_sent: code ? { at: code.created_at, by_email: code.issued_by, expires_at: code.expires_at } : null,
+    patients, phones, shared_phone: shared,
+  };
+}
+
+// Dirección y Administración, todas; un profesional, si ve a todos sus pacientes
+async function mySeesAccount(r: StaffRecovery): Promise<boolean> {
+  const staff = await currentStaff("");
+  if (!staff.ok || staff.role !== "profesional") return true;
+  return r.patients.length > 0 && r.patients.every((p) => mockIsMyPatient(p.id));
+}
+
+async function staffRecoveryRows(db: Db): Promise<StaffRecovery[]> {
+  const out: StaffRecovery[] = [];
+  for (const acc of db.accounts.filter((a) => a.active && openRecovery(a))) {
+    const r = await toRecovery(db, acc);
+    if (await mySeesAccount(r)) out.push(r);
+  }
+  return out.sort((x, y) => x.requested_at!.localeCompare(y.requested_at!));
+}
+
+export async function staffRecoveryGet(accountId: string): Promise<ApiResult<StaffRecovery>> {
+  await wait(250);
+  const db = load();
+  const acc = db.accounts.find((a) => a.id === accountId);
+  if (!acc) return fail(404, "No encontramos esa cuenta del portal.");
+  const r = await toRecovery(db, acc);
+  return (await mySeesAccount(r)) ? ok(r) : fail(403, RECOVERY_NOT_MINE);
+}
+
+export async function staffRecoveryIssue(accountId: string, how: RecoveryChannel, issuedBy: string): Promise<ApiResult<StaffInviteResult>> {
+  const got = await staffRecoveryGet(accountId);
+  if (!got.ok) return got;
+  const db = load();
+  const acc = db.accounts.find((a) => a.id === accountId)!;
+  if (!acc.active) return fail(409, "La cuenta de esta persona está pausada. Reactivala antes de darle un código.");
+  if (!got.data.patients.length) {
+    return fail(409, "Esta cuenta hoy no ve a ningún paciente: revisá en la ficha el DNI, la fecha de nacimiento y el alta antes de darle un código.");
+  }
+  if (how.channel === "impresa" && !how.dni_seen) return fail(400, "Para dárselo en mano, mirá su DNI.");
+  if (how.channel === "whatsapp" && !got.data.phones.includes(how.phone)) {
+    return fail(400, "Ese teléfono no está en su ficha. Actualizá y elegí uno de la lista, o dáselo en mano.");
+  }
+  const nowIso = new Date().toISOString();
+  const previous = recoveryCodes(db, acc.id);
+  const replaced = previous.some((i) => Date.parse(i.expires_at) > Date.now() && i.failed_attempts < INVITATION_MAX_FAILS);
+  for (const i of previous) i.revoked_at = nowIso;
+  const code = newCode();
+  const expires = new Date(Date.now() + RECOVERY_DAYS * DAY_MS).toISOString();
+  db.invitations.push(demoInvitation({
+    code, dni: acc.dni, purpose: "recuperacion", first_name: acc.first_name, last_name: acc.last_name, account_id: acc.id,
+    phone: how.channel === "whatsapp" ? how.phone : null, in_person: how.channel === "impresa", channel: how.channel,
+    identity_checked_on: how.channel === "impresa" ? centerNow().date : null, issued_by: issuedBy,
+    created_at: nowIso, expires_at: expires,
+  }));
+  save(db);
+  return ok({
+    code: formatCode(code), raw_code: code, purpose: "recuperacion", expires_at: expires,
+    first_name: acc.first_name, children: [], replaced,
+  });
+}
+
+export async function staffRecoveryDismiss(accountId: string): Promise<ApiResult<{ ok: true }>> {
+  const got = await staffRecoveryGet(accountId);
+  if (!got.ok) return got;
+  const db = load();
+  const acc = db.accounts.find((a) => a.id === accountId)!;
+  for (const i of recoveryCodes(db, acc.id)) i.revoked_at = new Date().toISOString();
+  acc.recovery_requested_at = null;
+  save(db);
+  return ok({ ok: true as const });
 }
 
 // ── Bandeja del equipo (panel) ──────────────────────────────────────────────
@@ -3525,11 +3649,12 @@ export async function staffInbox(): Promise<ApiResult<StaffInbox>> {
   const hc = mine(await staffHcList(db));
   const notices = mine(await staffNotices(db));
   const turnos = mine(await staffApptList(db));
-  if (!FEATURES.includes("practice")) return ok({ hc, notices, turnos });
+  const recoveries = await staffRecoveryRows(db);
+  if (!FEATURES.includes("practice")) return ok({ hc, notices, turnos, recoveries });
   const staff = await currentStaff("");
   const clinical = staff.ok && staff.clinical;
   return ok({
-    hc, notices, turnos,
+    hc, notices, turnos, recoveries,
     practice: { allowed: clinical, items: clinical ? mine(await practiceInboxItems(load(), staff)) : [] },
   });
 }
@@ -3547,6 +3672,7 @@ export async function staffInboxCount(): Promise<StaffInboxCount> {
     hc_pending: db.hc_requests.filter((r) => r.status === "pendiente" && mockIsMyPatient(r.patient_id)).length,
     notices_pending: (await staffNotices(db)).filter((n) => n.resolution === null && mockIsMyPatient(n.patient_id)).length,
     turnos_pending: db.appt_requests.filter((r) => r.status === "pendiente" && mockIsMyPatient(r.patient_id)).length,
+    recoveries_pending: (await staffRecoveryRows(db)).filter((r) => !r.code_sent).length,
   };
   if (!FEATURES.includes("practice")) return counts;
   const staff = await currentStaff("");

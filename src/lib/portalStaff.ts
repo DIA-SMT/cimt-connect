@@ -16,14 +16,14 @@ import type { AiDraftRequest, AiDraftResult } from "@/lib/aiDraftRules";
 import type { RecordingsAction, RecordingsResult } from "@/lib/recordingRules";
 import type {
   HcEventKind, HcRejectReason, HcSendAcks, HcStaffTarget, HcStatus, NoticeAction, NoticeResolution,
-  StaffHcRequest, StaffInbox, StaffInboxCount,
+  StaffHcRequest, StaffInbox, StaffInboxCount, StaffRecovery,
 } from "@/lib/portalRules";
 
 export {
   type HcEvent, type HcEventKind, type HcRejectReason, type HcStaffTarget, type HcStatus, type NoticeAction,
   type NoticeResolution, type StaffHcRequest, type StaffHcDocument, type HcSendAcks, type HcChannel,
   HC_DOC_MAX_BYTES, HC_DOC_MAX_FILES,
-  type StaffInbox, type StaffInboxCount, type StaffNotice,
+  type StaffInbox, type StaffInboxCount, type StaffNotice, type StaffRecovery, RECOVERY_DAYS,
   HC_REJECT_REASONS, HC_TRANSITIONS, NOTICE_ACTIONS,
 } from "@/lib/portalRules";
 
@@ -53,7 +53,7 @@ export type StaffInviteInput = {
 export type StaffInviteResult = {
   code: string; // "12345 67890", se muestra una sola vez
   raw_code: string;
-  purpose: "activacion" | "vincular";
+  purpose: "activacion" | "vincular" | "recuperacion";
   expires_at: string;
   first_name: string;
   children: string[]; // chicos a cargo
@@ -77,9 +77,12 @@ export type AccessStatus =
   | { state: "invitado"; expires_at: string }
   | { state: "vencida" }
   | { state: "bloqueada" }
-  | { state: "activo" }
+  | { state: "activo"; account_id?: string } // account_id: para darle una contraseña nueva
   | { state: "pausado" }
   | { state: "bloqueo_judicial" }; // adulto bloqueado por orden judicial para este paciente
+
+// Contraseña olvidada: por WhatsApp a un teléfono de su ficha, o en mano con el DNI a la vista
+export type RecoveryChannel = { channel: "whatsapp"; phone: string } | { channel: "impresa"; dni_seen: boolean };
 
 export const INVITE_EXPIRY_DAYS = { whatsapp: 7, impresa: 14 } as const;
 
@@ -103,6 +106,15 @@ export function inviteLink(rawCode: string): string {
 // Mensaje de WhatsApp: sin datos clínicos, con aviso antiestafa
 export function inviteMessage(r: StaffInviteResult): string {
   const until = new Date(r.expires_at).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" });
+  if (r.purpose === "recuperacion") {
+    return [
+      `Hola ${r.first_name}, te escribimos del CIMT. Este es tu código para elegir una contraseña nueva en el Portal de familias.`,
+      `Entrá a ${inviteLink(r.raw_code)}`,
+      `Tu código: ${r.code} · vence el ${until}. Vas a necesitar tu DNI.`,
+      "No le pases este código a nadie: nadie del CIMT te lo va a pedir por teléfono ni por WhatsApp.",
+      `Si no lo pediste, no lo uses y avisanos al ${CENTER.phoneDisplay}.`,
+    ].join("\n");
+  }
   // Qué va a ver: sus propios turnos, los de sus chicos, o los dos
   const what = [r.self ? "tus turnos" : null, r.children.length ? `los de ${r.children.join(" y ")}` : null]
     .filter(Boolean).join(" y ").replace(/^los de/, "los turnos de");
@@ -192,6 +204,24 @@ export const portalStaffApi = {
       channel: input.channel,
       expires_days: input.expires_days,
     });
+  },
+  // ── Contraseña olvidada ──
+  async recoveryGet(accountId: string): Promise<ApiResult<StaffRecovery>> {
+    if (!PORTAL_ENABLED) return UNAVAILABLE;
+    if (MOCK) return (await mock()).staffRecoveryGet(accountId);
+    return staffCall({ action: "recovery_get", account_id: accountId });
+  },
+  // El código se devuelve una sola vez y anula los anteriores
+  async recoveryIssue(accountId: string, how: RecoveryChannel): Promise<ApiResult<StaffInviteResult>> {
+    if (!PORTAL_ENABLED) return UNAVAILABLE;
+    const issuedBy = (await supabase.auth.getSession()).data.session?.user?.email ?? "";
+    if (MOCK) return (await mock()).staffRecoveryIssue(accountId, how, issuedBy);
+    return staffCall({ action: "recovery_issue", account_id: accountId, ...how });
+  },
+  async recoveryDismiss(accountId: string): Promise<ApiResult<{ ok: true }>> {
+    if (!PORTAL_ENABLED) return UNAVAILABLE;
+    if (MOCK) return (await mock()).staffRecoveryDismiss(accountId);
+    return staffCall({ action: "recovery_dismiss", account_id: accountId });
   },
   // ── Bandeja del portal ──
   async inbox(): Promise<ApiResult<StaffInbox>> {

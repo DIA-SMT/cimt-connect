@@ -520,8 +520,49 @@ export type StaffNotice = {
 // practice: chip "Prácticas" (etapa practice, src/lib/practiceRules.ts). Solo
 // perfiles clínicos: para Administración llega { allowed: false, items: [] }.
 // Sin la etapa prendida no viene.
+// ── Contraseña olvidada ─────────────────────────────────────────────────────
+// La familia la pide desde «¿Olvidaste tu contraseña?» (queda la fecha en su
+// cuenta) y el equipo le da un código nuevo. El código deja entrar a la
+// cuenta: por WhatsApp va solo a un teléfono que ya está en su ficha y, en
+// mano, solo si se vio el DNI ese día.
+
+export const RECOVERY_DAYS = 3; // vigencia del código
+
+export type StaffRecovery = {
+  account_id: string;
+  name: string; first_name: string; dni: string;
+  requested_at: string | null; // null: no lo pidió por el sitio (o ya se resolvió)
+  // Código que todavía sirve, dado después del último pedido
+  code_sent: { at: string; by_email: string | null; expires_at: string } | null;
+  // Lo que la cuenta ve hoy. Vacío: su acceso no vale (alta, 18 años, DNI cambiado)
+  patients: { id: string; name: string; self: boolean }[];
+  phones: string[]; // los de su ficha, sin repetir
+  // Hay un teléfono que no se ofrece porque también es de otra persona (un
+  // adulto responsable del titular, o alguien con un bloqueo judicial)
+  shared_phone: boolean;
+};
+
+// ¿El pedido sigue abierto? Si después entró con su contraseña, ya la recordó
+export function recoveryOpen(requestedAt: string | null, lastLoginAt: string | null): boolean {
+  return !!requestedAt && (!lastLoginAt || Date.parse(lastLoginAt) < Date.parse(requestedAt));
+}
+
+export type RecoveryCode = {
+  created_at: string; expires_at: string; used_at: string | null; revoked_at: string | null; failed_attempts: number;
+};
+
+// El código que tiene hoy la familia, si alguno sirve. Si volvió a pedirlo
+// después de ese código, no cuenta: hay que darle otro
+export function liveRecoveryCode<T extends RecoveryCode>(codes: T[], requestedAt: string | null, maxFails: number, now = Date.now()): T | null {
+  return codes
+    .filter((c) => !c.used_at && !c.revoked_at && Date.parse(c.expires_at) > now && c.failed_attempts < maxFails
+      && (!requestedAt || Date.parse(c.created_at) >= Date.parse(requestedAt)))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
+}
+
 export type StaffInbox = {
   hc: StaffHcRequest[]; notices: StaffNotice[]; turnos: StaffApptRequest[];
+  recoveries?: StaffRecovery[]; // un servidor anterior no la manda
   practice?: { allowed: boolean; items: StaffPracticeInboxItem[] };
 };
 // practice_pending: filas de "Prácticas" de MIS pacientes (prácticas sin ver y
@@ -532,6 +573,7 @@ export type StaffInbox = {
 // no, no vienen).
 export type StaffInboxCount = {
   hc_pending: number; notices_pending: number; turnos_pending: number;
+  recoveries_pending?: number; // pidieron contraseña y nadie les dio un código
   practice_pending?: number; practice_risk?: number; practice_urgent?: number;
 };
 

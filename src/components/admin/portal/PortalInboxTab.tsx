@@ -34,6 +34,7 @@ import { STAFF_PRACTICE_TEXT, ddmm, goalMetLine } from "@/lib/practiceRules";
 import { PortalApptSchedule } from "./PortalApptSchedule";
 import { PortalPracticeFollowup } from "./PortalPracticeFollowup";
 import { PortalRecordings } from "./PortalRecordings";
+import { RecoveryList } from "./PortalRecovery";
 import { askGoalMedal, inMyPracticeList, onInboxStale, practiceCountsFromInbox } from "./practiceHandoff";
 import type { PortalCounts } from "./usePortalInboxCount";
 
@@ -48,6 +49,7 @@ import type { PortalCounts } from "./usePortalInboxCount";
 //     quedan bien; el equipo le da turno (lo carga ahí mismo, con horarios
 //     libres sugeridos, o elige uno que ya está en la Agenda: queda enlazado),
 //     la llama para coordinar o le dice por qué no se puede.
+//   - Contraseñas: quien la olvidó recibe un código para elegir otra (PortalRecovery).
 //   - Prácticas (etapa practice, solo perfiles clínicos): pacientes con
 //     prácticas sin revisar (los comentarios de riesgo en rojo y arriba) y
 //     metas de práctica cumplidas. Cada fila abre la misma vista de
@@ -63,7 +65,7 @@ type Props = {
   initialView?: View;
 };
 
-type View = "hc" | "notices" | "turnos" | "practice";
+type View = "hc" | "notices" | "turnos" | "recovery" | "practice";
 type PracticeFilter = "mine" | "all";
 type Tone = "warn" | "ok" | "bad" | "info" | "muted";
 
@@ -226,6 +228,8 @@ function pendingOf(d: StaffInbox): PortalCounts {
     notices: d.notices.filter((n) => n.resolution === null).length,
     // Como en las copias: cuentan los que nadie miró todavía ("La vamos a llamar" ya tiene quien se ocupe)
     turnos: d.turnos.filter((r) => r.status === "pendiente").length,
+    // Los que ya tienen un código que sirve no cuentan: falta que lo usen
+    recoveries: (d.recoveries ?? []).filter((r) => !r.code_sent).length,
     // Como el contador: practice (practice_pending + practice_risk), las filas
     // de MIS pacientes y las prácticas de otros con comentarios de riesgo sin
     // ver; practiceRisk (practice_risk), esas prácticas de otros;
@@ -241,11 +245,12 @@ function practiceItems(d: StaffInbox): StaffPracticeInboxItem[] {
 
 // Con qué lista abrir si no se eligió ninguna: los avisos si hay alguno sin
 // resolver (son lo más urgente); después las copias y,
-// si no hay ninguna pendiente, los pedidos de turno. Se decide una sola vez,
+// si no hay ninguna pendiente, los pedidos de turno y las contraseñas. Se decide una sola vez,
 // con la primera carga: después la lista no cambia sola al resolver algo.
 function defaultView(p: ReturnType<typeof pendingOf>): View {
   if (p.notices > 0) return "notices";
   if (p.hc === 0 && p.turnos > 0) return "turnos";
+  if (p.hc === 0 && p.recoveries > 0) return "recovery";
   return "hc";
 }
 
@@ -332,6 +337,9 @@ export function PortalInboxTab({ onOpenPatient, onCountChange, initialView }: Pr
   const notices = useMemo(() => [...(data?.notices ?? [])]
     .sort((a, b) => Number(a.resolution !== null) - Number(b.resolution !== null)), [data]);
   const turnos = useMemo(() => sortAppt(data?.turnos ?? []), [data]);
+  // El servidor las manda de la más vieja a la más nueva: primero las que esperan un código
+  const recoveries = useMemo(() => [...(data?.recoveries ?? [])]
+    .sort((a, b) => Number(!!a.code_sent) - Number(!!b.code_sent)), [data]);
   const practice = useMemo(() => sortPractice(data ? practiceItems(data) : []), [data]);
   // Sin elegir: "Mis pacientes" si hay alguno mío (si no, por ejemplo la Dirección, "Todos")
   const practiceShown: PracticeFilter = practiceFilter ?? (practice.some((i) => i.mine) ? "mine" : "all");
@@ -431,8 +439,8 @@ export function PortalInboxTab({ onOpenPatient, onCountChange, initialView }: Pr
           <h2 className="font-display text-lg font-bold text-[color:var(--primary-deep)]">Portal de familias</h2>
           <p className="text-sm text-muted-foreground">
             {practiceAllowed
-              ? "Pedidos de copia del historial del paciente, avisos de turnos, pedidos de turno y prácticas que mandan las familias desde el portal."
-              : "Pedidos de copia del historial del paciente, avisos de turnos y pedidos de turno que mandan las familias desde el portal."}
+              ? "Copias del historial, avisos de turnos, pedidos de turno, contraseñas olvidadas y prácticas que mandan las familias desde el portal."
+              : "Copias del historial, avisos de turnos, pedidos de turno y contraseñas olvidadas que mandan las familias desde el portal."}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={() => load()} disabled={refreshing} aria-busy={refreshing}>
@@ -460,6 +468,9 @@ export function PortalInboxTab({ onOpenPatient, onCountChange, initialView }: Pr
             <Chip active={shown === "turnos"} onClick={() => setView("turnos")}>
               Pedidos de turno ({pending.turnos})
             </Chip>
+            <Chip active={shown === "recovery"} onClick={() => setView("recovery")}>
+              Contraseñas ({pending.recoveries})
+            </Chip>
             {practiceAllowed && (
               // Urgente con algún comentario de riesgo sin ver: lo mismo que marca la pestaña Portal (practiceUrgent)
               <Chip active={shown === "practice"} urgent={pending.practiceUrgent} onClick={() => setView("practice")}>
@@ -473,6 +484,8 @@ export function PortalInboxTab({ onOpenPatient, onCountChange, initialView }: Pr
               <HcList list={hc} now={now} onOpen={setOpenId} />
             ) : shown === "notices" ? (
               <NoticeList list={notices} now={now} resolving={resolving} onResolve={resolveNotice} onOpenPatient={onOpenPatient} />
+            ) : shown === "recovery" ? (
+              <RecoveryList list={recoveries} now={now} ago={ago} onOpenPatient={onOpenPatient} onChanged={load} />
             ) : shown === "practice" ? (
               <PracticeList list={practice} filter={practiceShown} onFilter={setPracticeFilter} busy={practiceBusy}
                 onNotYet={goalNotYet} onGiveMedal={giveMedal} onOpenPatient={onOpenPatient} onChanged={load} />
