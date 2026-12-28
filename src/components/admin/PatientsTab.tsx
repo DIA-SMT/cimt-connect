@@ -14,6 +14,7 @@ import {
 } from "@/lib/patients";
 import { LOCALITY_OPTIONS } from "@/lib/center";
 import type { Staff } from "@/lib/staff";
+import { useKept } from "./panelNav";
 import { useMine } from "./useMine";
 import { ScopeToggle } from "./ScopeToggle";
 
@@ -32,9 +33,9 @@ export function PatientsTab({ professionals, version, onOpen, staff }: Props) {
   const [patients, setPatients] = useState<PatientRecord[]>([]);
   const [stats, setStats] = useState<Map<string, PatientStats>>(new Map());
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | CaseStatus>("all");
-  const [insuranceFilter, setInsuranceFilter] = useState<"all" | "con" | "sin">("all");
+  const [query, setQuery] = useKept("pacientes:buscar", "");
+  const [statusFilter, setStatusFilter] = useKept<"all" | CaseStatus>("pacientes:estado", "all");
+  const [insuranceFilter, setInsuranceFilter] = useKept<"all" | "con" | "sin">("pacientes:obra-social", "all");
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {

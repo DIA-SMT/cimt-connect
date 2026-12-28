@@ -1,3 +1,4 @@
+import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PHONE_HELP, changedProblem, dniProblem, phoneProblem } from "@/lib/digitFields";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
+import { ArrowLeft,
   Loader2, Save, User, Stethoscope, ArrowRightLeft, NotebookPen, CalendarDays, Plus, X,
   Home, History, FileCheck2, MonitorSmartphone, CalendarPlus,
 } from "lucide-react";
@@ -55,6 +56,8 @@ type PatientAppt = {
 
 type Props = {
   patientId: string | null;
+  /** Pestaña del panel a la que se vuelve al cerrar */
+  backLabel: string;
   professionals: ProfessionalOption[];
   onClose: () => void;
   /** Se llama al cerrar si hubo cambios (ficha, derivaciones o seguimiento) */
@@ -99,7 +102,7 @@ const apptsQuery = (patientId: string) => supabase.from("appointments")
   .eq("patient_id", patientId)
   .order("appointment_date", { ascending: false });
 
-export function PatientRecordSheet({ patientId, professionals, onClose, onChanged, staff }: Props) {
+export function PatientRecordSheet({ patientId, backLabel, professionals, onClose, onChanged, staff }: Props) {
   const clinical = canEditClinical(staff.role);
   const [tab, setTab] = useState<SheetTab>("datos");
   const [patient, setPatient] = useState<PatientRecord | null>(null);
@@ -114,7 +117,14 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
   const changed = useRef(false);
 
   useEffect(() => {
-    if (!patientId) return;
+    if (!patientId) {
+      // Se cerró: con el botón o con "atrás" del navegador
+      setPatient(null);
+      setDraft(null);
+      if (changed.current) onChanged();
+      changed.current = false;
+      return;
+    }
     changed.current = false;
     setTab("datos");
     let cancelled = false;
@@ -172,13 +182,12 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
     });
   }
 
-  function requestClose() {
-    if (dirty && !window.confirm("Hay cambios sin guardar en la ficha. ¿Cerrar igual?")) return;
-    setPatient(null);
-    setDraft(null);
-    onClose();
-    if (changed.current) onChanged();
-  }
+  // Vale para el botón, Escape, "atrás" del navegador y cambiar de pestaña
+  useBlocker({
+    shouldBlockFn: () => !window.confirm("Hay cambios sin guardar en la ficha. ¿Cerrar igual?"),
+    enableBeforeUnload: true,
+    disabled: !dirty,
+  });
 
   async function save() {
     if (!draft) return;
@@ -207,7 +216,7 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
   }
 
   return (
-    <Sheet open={!!patientId} onOpenChange={(open) => { if (!open) requestClose(); }}>
+    <Sheet open={!!patientId} onOpenChange={(open) => { if (!open) onClose(); }}>
       {/* El botón de cerrar por defecto se oculta: scrollea con el contenido. Va uno propio en el header fijo. */}
       <SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-none [&>button:last-child]:hidden">
         {loading || !draft ? (
@@ -230,6 +239,9 @@ export function PatientRecordSheet({ patientId, professionals, onClose, onChange
                 </Button>
               </SheetClose>
               <div className="mx-auto w-full max-w-7xl">
+              <Button variant="ghost" size="sm" onClick={onClose} className="-ml-3 mb-1 text-[color:var(--primary-deep)]">
+                <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" /> Volver a {backLabel}
+              </Button>
               <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="flex min-w-0 items-center gap-4">
                 {/* La foto se guarda sola (no hace falta "Guardar cambios") */}

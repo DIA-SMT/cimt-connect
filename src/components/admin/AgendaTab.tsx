@@ -14,6 +14,7 @@ import { FreeSlots } from "./FreeSlots";
 import { scheduleFormError, weekdayOfKey } from "@/lib/apptSchedule";
 import { closedWindows, hoursSummary, parseWeeklyHours, withinHours } from "@/lib/workHours";
 import { selectClass } from "./fields";
+import { useKept } from "./panelNav";
 import { useMine } from "./useMine";
 import { FamilyNotice } from "./FamilyNotice";
 import { cancelAppointment, moveAppointment } from "@/lib/apptChange";
@@ -86,7 +87,7 @@ export function AgendaTab({ professionals, staff, onOpenPatient, onOpenNotices, 
   const canEditHours = seesAllPatients(staff.role);
   const [editingHoursOf, setEditingHoursOf] = useState<ProfessionalOption | null>(null);
   const [notices, setNotices] = useState<NoticeMap>(new Map());
-  const [date, setDate] = useState(() => firstWorkdayFrom(todayKey()));
+  const [date, setDate] = useKept("agenda:dia", () => firstWorkdayFrom(todayKey()));
   const [appts, setAppts] = useState<AgendaAppointment[]>([]);
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [loading, setLoading] = useState(true);

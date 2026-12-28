@@ -24,6 +24,7 @@ import { portalStaffApi } from "@/lib/portalStaff";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ProfessionalOption } from "@/lib/patients";
 import { ROLE_LABEL, isDirector, seesAllPatients, type Staff } from "@/lib/staff";
+import { PANEL_TAB_LABEL, parsePanelSearch, useForgetOnLeave, usePanelNav } from "@/components/admin/panelNav";
 import { PanelGuide } from "@/components/admin/PanelGuide";
 import { PASSWORD_MIN, PASSWORD_MIN_MESSAGE } from "@/lib/passwords";
 
@@ -54,6 +55,7 @@ type Appt = {
 };
 
 export const Route = createFileRoute("/admin")({
+  validateSearch: parsePanelSearch,
   head: () => ({
     meta: [
       { title: "Panel admin — CIMT" },
@@ -62,8 +64,6 @@ export const Route = createFileRoute("/admin")({
   }),
   component: AdminPage,
 });
-
-type Tab = "resumen" | "agenda" | "solicitudes" | "portal" | "pacientes" | "estadisticas" | "dashboard" | "rincon" | "equipo";
 
 type AuthState =
   | { kind: "loading" }
@@ -280,19 +280,24 @@ function AdminForbidden({ email, onSignOut }: { email: string; onSignOut: () => 
 
 function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void }) {
   const [appts, setAppts] = useState<Appt[]>([]);
-  const [activeTab, setActiveTab] = useState<Tab>("resumen");
+  const { tab: asked = "resumen" } = Route.useSearch();
+  // Una dirección guardada puede apuntar a una pestaña que este rol no tiene
+  const allowed = asked === "equipo" ? isDirector(staff.role)
+    : asked === "estadisticas" || asked === "dashboard" ? seesAllPatients(staff.role)
+    : asked === "portal" ? portalStaffApi.enabled : true;
+  const activeTab = allowed ? asked : "resumen";
+  const { patientId, portalView, openTab, openPatient, closePatient } = usePanelNav(activeTab);
+  useForgetOnLeave();
   // Solicitudes nuevas en tiempo real: número de la pestaña, cartel y aviso emergente
-  const openRequests = useCallback(() => setActiveTab("solicitudes"), []);
+  const openRequests = useCallback(() => openTab("solicitudes"), [openTab]);
   const { count: newRequests, setCount: setNewRequests, version: requestsVersion } = useNewRequests(openRequests);
   const [professionals, setProfessionals] = useState<ProfessionalOption[]>([]);
-  const [openPatientId, setOpenPatientId] = useState<string | null>(null);
   const [patientsVersion, setPatientsVersion] = useState(0);
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const closeProfile = useCallback(() => setEditingProfile(false), []);
-  const [portalView, setPortalView] = useState<"hc" | "notices" | "recovery" | undefined>(undefined);
-  const openNotices = useCallback(() => { setPortalView("notices"); setActiveTab("portal"); }, []);
-  const openRecoveries = useCallback(() => { setPortalView("recovery"); setActiveTab("portal"); }, []);
+  const openNotices = useCallback(() => openTab("portal", "notices"), [openTab]);
+  const openRecoveries = useCallback(() => openTab("portal", "recovery"), [openTab]);
   const [portalCounts, setPortalCounts] = usePortalInboxCount(openNotices);
 
   // Avisos de familias sin resolver: también en el título de la pestaña del navegador
@@ -403,32 +408,32 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
 
         {/* Tabs */}
         <div data-tour="pestanas" className="mt-6 flex w-fit flex-wrap gap-1 rounded-xl border border-border/60 bg-muted/40 p-1">
-          <TabButton active={activeTab === "resumen"} onClick={() => setActiveTab("resumen")}
+          <TabButton active={activeTab === "resumen"} onClick={() => openTab("resumen")}
             icon={<Home className="h-4 w-4" />} label="Resumen" />
-          <TabButton active={activeTab === "agenda"} onClick={() => setActiveTab("agenda")}
+          <TabButton active={activeTab === "agenda"} onClick={() => openTab("agenda")}
             icon={<CalendarDays className="h-4 w-4" />} label="Agenda" />
-          <TabButton active={activeTab === "solicitudes"} onClick={() => setActiveTab("solicitudes")}
+          <TabButton active={activeTab === "solicitudes"} onClick={() => openTab("solicitudes")}
             icon={<Inbox className="h-4 w-4" />} label="Solicitudes" badge={newRequests} />
           {portalStaffApi.enabled && (
-            <TabButton active={activeTab === "portal"} onClick={() => setActiveTab("portal")}
+            <TabButton active={activeTab === "portal"} onClick={() => openTab("portal")}
               icon={<MailOpen className="h-4 w-4" />} label="Portal" badge={portalCounts.hc + portalCounts.notices + portalCounts.turnos + portalCounts.recoveries + portalCounts.practice}
               urgent={portalCounts.notices > 0 || portalCounts.practiceUrgent} />
           )}
-          <TabButton active={activeTab === "pacientes"} onClick={() => setActiveTab("pacientes")}
+          <TabButton active={activeTab === "pacientes"} onClick={() => openTab("pacientes")}
             icon={<Users className="h-4 w-4" />} label="Pacientes" />
           {/* El profesional ve solo lo suyo: sin números de todo el centro */}
           {seesAllPatients(staff.role) && (
             <>
-              <TabButton active={activeTab === "estadisticas"} onClick={() => setActiveTab("estadisticas")}
+              <TabButton active={activeTab === "estadisticas"} onClick={() => openTab("estadisticas")}
                 icon={<BarChart3 className="h-4 w-4" />} label="Estadísticas" />
-              <TabButton active={activeTab === "dashboard"} onClick={() => setActiveTab("dashboard")}
+              <TabButton active={activeTab === "dashboard"} onClick={() => openTab("dashboard")}
                 icon={<LayoutDashboard className="h-4 w-4" />} label="Dashboard" />
             </>
           )}
-          <TabButton active={activeTab === "rincon"} onClick={() => setActiveTab("rincon")}
+          <TabButton active={activeTab === "rincon"} onClick={() => openTab("rincon")}
             icon={<Sparkles className="h-4 w-4" />} label="Rincón social" />
           {isDirector(staff.role) && (
-            <TabButton active={activeTab === "equipo"} onClick={() => setActiveTab("equipo")}
+            <TabButton active={activeTab === "equipo"} onClick={() => openTab("equipo")}
               icon={<UserCog className="h-4 w-4" />} label="Equipo" />
           )}
         </div>
@@ -436,18 +441,18 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
         {activeTab === "resumen" ? (
           <SummaryTab staff={staff} professionals={professionals} refreshKey={requestsVersion}
             portalCounts={{ hc: portalCounts.hc, notices: portalCounts.notices, turnos: portalCounts.turnos, recoveries: portalCounts.recoveries }}
-            onOpenTab={(t) => setActiveTab(t)} onOpenNotices={openNotices} onOpenRecoveries={openRecoveries} />
+            onOpenTab={openTab} onOpenNotices={openNotices} onOpenRecoveries={openRecoveries} />
         ) : activeTab === "agenda" ? (
-          <AgendaTab professionals={professionals} staff={staff} onOpenPatient={setOpenPatientId} onHoursChanged={loadProfessionals}
+          <AgendaTab professionals={professionals} staff={staff} onOpenPatient={openPatient} onHoursChanged={loadProfessionals}
             onOpenNotices={portalStaffApi.enabled ? openNotices : undefined} />
         ) : activeTab === "solicitudes" ? (
-          <IntakeTab onOpenPatient={(id) => { setPatientsVersion((v) => v + 1); setOpenPatientId(id); }}
+          <IntakeTab onOpenPatient={(id) => { setPatientsVersion((v) => v + 1); openPatient(id); }}
             onCountChange={setNewRequests} reloadKey={requestsVersion} professionals={professionals} canAssign={seesAllPatients(staff.role)}
             scoped={!seesAllPatients(staff.role)} />
         ) : activeTab === "portal" && portalStaffApi.enabled ? (
-          <PortalInboxTab key={portalView ?? "auto"} initialView={portalView} onOpenPatient={setOpenPatientId} onCountChange={setPortalCounts} />
+          <PortalInboxTab key={portalView ?? "auto"} initialView={portalView} onOpenPatient={openPatient} onCountChange={setPortalCounts} />
         ) : activeTab === "pacientes" ? (
-          <PatientsTab professionals={professionals} version={patientsVersion} onOpen={setOpenPatientId} staff={staff} />
+          <PatientsTab professionals={professionals} version={patientsVersion} onOpen={openPatient} staff={staff} />
         ) : activeTab === "estadisticas" && seesAllPatients(staff.role) ? (
           <StatsTab key={patientsVersion} professionals={professionals} canPublish={isDirector(staff.role)} />
         ) : activeTab === "rincon" ? (
@@ -467,9 +472,10 @@ function AdminPanel({ staff, onSignOut }: { staff: Staff; onSignOut: () => void 
       )}
 
       <PatientRecordSheet
-        patientId={openPatientId}
+        patientId={patientId}
+        backLabel={PANEL_TAB_LABEL[activeTab]}
         professionals={professionals}
-        onClose={() => setOpenPatientId(null)}
+        onClose={closePatient}
         onChanged={handlePatientChanged}
         staff={staff}
       />
